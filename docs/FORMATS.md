@@ -44,10 +44,12 @@ ROS 栅格地图支持 YAML 元数据和 P2、P5 PGM 或 PNG。图像行序、�
 
 ## ROS 2 导出
 
-`sensorlog_to_rosbag2.py` 是标准话题和派生 LaserScan 的参考。标准 ROS 2 Humble 消息使用 CDR 序列化。所有消息按精确时间排序，SQLite3 分卷目标为 32 MiB。
+`convert_sensorlog_to_ros2_bag.py` 是默认话题和消息类型的兼容目标，`sensorlog_to_rosbag2.py` 是派生 LaserScan 的参考。标准 ROS 2 Humble 消息使用 CDR 序列化。所有消息按精确时间排序，SQLite3 分卷目标为 32 MiB。
 
-`/points_left` 和 `/points_right` 保留每个原始雷达点，包含 float64 角度、距离、强度及完整的逐点纳秒时间。`/scan_left` 和 `/scan_right` 是应用参考转换器规则得到的派生结果，使用 0.8° 网格、最近偶数 bin 舍入、每 bin 最小距离和产品量程角度过滤。
+开启“包含原始逐点雷达”后，`/points_left` 和 `/points_right` 保留每个原始雷达点，包含 float64 角度、距离、强度及完整的逐点纳秒时间。`/scan_left` 和 `/scan_right` 是应用参考转换器规则得到的派生结果，使用 0.8° 网格、最近偶数 bin 舍入、每 bin 最小距离和产品量程角度过滤。
 
-`/smart/localization_meta` 保存定位状态和匹配分数。JSON 中的非有限数写成 `NaN`、`Infinity` 或 `-Infinity` 字符串。完整原始 protobuf 字节仍可从源归档恢复。
+`/wheel_motion` 使用 `nav_msgs/msg/Odometry`。`pose.pose.position.x` 与 `.y` 分别存储左右轮速，单位 mm/s，`twist.twist.linear.x` 与 `.angular.z` 存储车身线速度和角速度。
 
-`/smart/source_chunks` 为 `std_msgs/msg/UInt8MultiArray`。`layout.dim[0].label` 为 `smart-source-v1;source=N;offset=N`。按 source、offset 排序并连接 `data` 即可恢复原文件。`/smart/session` 和包内 `manifest.json` 描述转换策略与统计。
+`/localization` 使用 `nav_msgs/msg/Odometry`，`pose.covariance[0]` 保存定位状态，`[1]` 保存匹配分数，包括原始 NaN。原始 protobuf 字节可通过可选的源归档保留。
+
+开启“包含原始日志归档”后，`/smart/source_chunks` 为 `std_msgs/msg/UInt8MultiArray`。`layout.dim[0].label` 为 `smart-source-v1;source=N;offset=N`。按 source、offset 排序并连接 `data` 即可恢复原文件。开启归档时额外写入 `/smart/session`。包内 `manifest.json` 始终描述转换策略、选项与统计。

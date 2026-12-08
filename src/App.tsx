@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowDownToLine, CarFront, Check, ChevronDown, CircleHelp, FileText, Folder, FolderOpen, Layers2, LoaderCircle, Map as MapIcon, Moon, Settings2, Sun, Upload, X, Radar, ShieldCheck } from 'lucide-react';
-import type { MapChoice, MapPackage, Page, Progress, Recording, RobotConfig, ScanFrame, Theme, TimelineEvent } from './domain';
+import type { BagExportSettings, MapChoice, MapPackage, Page, Progress, Recording, RobotConfig, ScanFrame, Theme, TimelineEvent } from './domain';
 import { RecordingClient } from './lib/worker-client';
 import { atSeconds, formatBytes, formatTime, formatTimestamp, sampleAt, secondsBetween } from './lib/time';
 import { DEFAULT_ROBOT_CONFIG, parseRobotConfig, readMapFolder } from './io/maps';
@@ -41,6 +41,7 @@ export function App() {
   const [busy, setBusy] = useState<'import' | 'export' | 'map' | 'demo' | null>(null);
   const [notice, setNotice] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
   const [isDemo, setIsDemo] = useState(false);
+  const [exportSettings, setExportSettings] = useState<BagExportSettings>({ includeRawPointClouds: false, includeSourceArchive: false });
   const [details, setDetails] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const client = useRef<RecordingClient | null>(null);
@@ -140,10 +141,11 @@ export function App() {
   async function openRecording(files: File[], demo = false): Promise<Recording | null> {
     const generation = ++importGeneration.current;
     pendingClient.current?.close();
-    const candidate = new RecordingClient();
-    pendingClient.current = candidate;
+    let candidate: RecordingClient | null = null;
     setPlaying(false); setBusy('import'); setNotice(null); setProgress({ phase: '读取日志', done: 0, total: files.reduce((sum, file) => sum + file.size, 0) });
     try {
+      candidate = new RecordingClient();
+      pendingClient.current = candidate;
       const result = await candidate.open(files, value => { if (generation === importGeneration.current) setProgress(value); });
       if (generation !== importGeneration.current) { candidate.close(); return null; }
       client.current?.close(); client.current = candidate; pendingClient.current = null;
@@ -152,7 +154,8 @@ export function App() {
       if (result.warnings.length) setNotice({ kind: 'success', text: `已导入 ${result.recordCount.toLocaleString()} 条记录，另有 ${result.warnings.length} 条数据提示。点击数据详情查看。` });
       return result;
     } catch (error) {
-      candidate.close();
+      candidate?.close();
+      if (pendingClient.current === candidate) pendingClient.current = null;
       if (generation === importGeneration.current) setNotice({ kind: 'error', text: error instanceof Error ? error.message : String(error) });
       return null;
     } finally { if (generation === importGeneration.current) { setBusy(null); setProgress(null); } }
@@ -221,7 +224,7 @@ export function App() {
     if (!client.current || !recording || busy) return;
     setBusy('export'); setNotice(null); setProgress({ phase: '导出全部 ROS 2 bag', done: 0, total: recording.recordCount });
     try {
-      const result = await client.current.export(setProgress);
+      const result = await client.current.export(setProgress, exportSettings);
       download(result.blob, result.filename);
       setNotice({ kind: 'success', text: `已生成全部数据的 ROS 2 bag，共 ${result.messageCount.toLocaleString()} 条消息，${formatBytes(result.blob.size)}。解压 ZIP 后可直接使用 ros2 bag。${result.warnings.length ? `另有 ${result.warnings.length} 条转换提示，详见包内 manifest.json。` : ''}` });
     } catch (error) { setNotice({ kind: 'error', text: error instanceof Error ? error.message : String(error) }); }
@@ -237,7 +240,7 @@ export function App() {
         <div className="theme-switch" aria-label="界面主题"><button aria-label="浅色模式" aria-pressed={theme === 'light'} onClick={() => setTheme('light')} className={theme === 'light' ? 'selected' : ''} title="浅色模式"><Sun size={16} /><span>浅色</span></button><button aria-label="深色模式" aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')} className={theme === 'dark' ? 'selected' : ''} title="深色模式"><Moon size={16} /><span>深色</span></button></div>
         <div className="split-button"><button disabled={!!busy} onClick={() => dataInput.current?.click()}><FolderOpen size={16} /><span>导入数据</span></button><details className="dropdown"><summary aria-label="更多导入选项"><ChevronDown size={14} /></summary><div className="dropdown-panel"><button disabled={!!busy} onClick={e => { e.currentTarget.closest('details')?.removeAttribute('open'); directoryInput.current?.click(); }}><Folder size={15} />选择录制会话目录</button><button disabled={!!busy || !recording} onClick={e => { e.currentTarget.closest('details')?.removeAttribute('open'); eventInput.current?.click(); }}><FileText size={15} />导入事件 / app.log</button><button disabled={!!busy} onClick={e => { e.currentTarget.closest('details')?.removeAttribute('open'); robotInput.current?.click(); }}><Settings2 size={15} />导入车辆 URDF / 配置</button></div></details></div>
         <div className="split-button"><button disabled={!!busy} onClick={() => mapInput.current?.click()}><MapIcon size={16} /><span>导入地图</span></button><details className="dropdown"><summary aria-label="地图导入选项"><ChevronDown size={14} /></summary><div className="dropdown-panel"><button disabled={!!busy} onClick={e => { e.currentTarget.closest('details')?.removeAttribute('open'); mapFilesInput.current?.click(); }}><FileText size={15} />选择 YAML 与图像文件</button></div></details></div>
-        <button className="primary-button export-button" disabled={!recording || !!busy} onClick={() => void exportBag()}>{busy === 'export' ? <LoaderCircle size={16} className="spin" /> : <ArrowDownToLine size={16} />}<span>导出全部 ROS 2 bag</span></button>
+        <div className="split-button"><button className="primary-button export-button" disabled={!recording || !!busy} onClick={() => void exportBag()}>{busy === 'export' ? <LoaderCircle size={16} className="spin" /> : <ArrowDownToLine size={16} />}<span>导出全部 ROS 2 bag</span></button><details className="dropdown"><summary aria-label="导出选项"><ChevronDown size={14} /></summary><div className="dropdown-panel export-options"><strong>与脚本兼容 · 全部时段</strong><label><input type="checkbox" disabled={!!busy} checked={exportSettings.includeRawPointClouds} onChange={e => setExportSettings(value => ({ ...value, includeRawPointClouds: e.target.checked }))} />包含原始逐点雷达</label><label><input type="checkbox" disabled={!!busy} checked={exportSettings.includeSourceArchive} onChange={e => setExportSettings(value => ({ ...value, includeSourceArchive: e.target.checked }))} />包含原始日志归档</label><small>默认导出常用 ROS 话题。附加数据会增大文件。</small></div></details></div>
         <button className="icon-button help-button" aria-label="数据详情与使用说明" onClick={() => setDetails(true)} title="数据详情与使用说明"><CircleHelp size={18} /></button>
       </div>
     </header>
@@ -254,7 +257,7 @@ export function App() {
     <input hidden ref={mapFilesInput} type="file" accept=".yaml,.yml,.pgm,.png,.pbstream" multiple onChange={e => void importMaps(filesFrom(e.currentTarget))} aria-label="地图文件" />
     <input hidden ref={eventInput} type="file" accept=".log,.json,.jsonl" onChange={e => { const file = filesFrom(e.currentTarget)[0]; if (file) void importEvents(file); }} aria-label="事件文件" />
     <input hidden ref={robotInput} type="file" accept=".urdf,.xml,.yaml,.yml" multiple onChange={e => void importRobot(filesFrom(e.currentTarget))} aria-label="车辆配置文件" />
-    <dialog ref={dialog} className="details-dialog" onClose={() => setDetails(false)} onClick={e => { if (e.target === e.currentTarget) setDetails(false); }}><div className="dialog-heading"><h2>数据与配置</h2><button className="icon-button" onClick={() => setDetails(false)} aria-label="关闭详情"><X size={20} /></button></div><div className="dialog-body"><h3>当前录制</h3>{recording ? <><dl><dt>来源</dt><dd>{recording.files.map(file => `${file.name} · ${formatBytes(file.size)}`).join('，')}</dd><dt>时间覆盖</dt><dd>{formatTimestamp(recording.startNs)}<br />{formatTimestamp(recording.endNs)}</dd><dt>记录</dt><dd>{recording.recordCount.toLocaleString()} 条 · {formatTime(duration, true)}</dd><dt>IMU / Odom</dt><dd>{recording.imu.length.toLocaleString()} / {recording.odom.length.toLocaleString()}</dd><dt>左右雷达</dt><dd>{recording.scans.left.length.toLocaleString()} / {recording.scans.right.length.toLocaleString()} 帧</dd><dt>定位轨迹</dt><dd>{recording.localization.length.toLocaleString()} 个采样</dd><dt>补充事件</dt><dd>{externalEvents.length} 个<button className="text-button" onClick={() => eventInput.current?.click()}>导入事件 / app.log</button></dd></dl>{!externalEvents.length && <p className="dialog-hint">record.log 不包含完整业务生命周期。时间轴只显示已记录状态。可导入 app.log 中明确的重定位时间，或补充带时间的事件 JSON。</p>}{recording.warnings.length > 0 && <div className="diagnostics"><h4>数据提示</h4>{recording.warnings.map((warning, index) => <p key={index}>{warning}</p>)}</div>}</> : <p>先选择传感器日志，或体验合成示例。</p>}<h3>独立地图</h3><p>{maps ? `${maps.name} · ${maps.localization ? '定位地图已导入' : '无定位地图'} · ${maps.obstacle ? '障碍物地图已导入' : '无障碍物地图'}` : '地图从单独选择的文件夹读取。需要 YAML 及其对应的 PGM 或 PNG。'}</p><h3>车辆配置</h3><dl><dt>车身轮廓</dt><dd>{(robot.footprint.front + robot.footprint.rear).toFixed(3)} × {(robot.footprint.halfWidth * 2).toFixed(3)} m</dd><dt>参考原点</dt><dd>后轴中心，前 {robot.footprint.front} m，后 {robot.footprint.rear} m</dd><dt>来源</dt><dd>{robot.footprint.source}</dd><dt>传感器外参</dt><dd>优先使用日志内录制的 TF，缺少时使用车辆配置。</dd></dl><button className="secondary-button" onClick={() => robotInput.current?.click()}><Settings2 size={15} />导入 URDF 与 footprint 配置</button><h3>导出与本地使用</h3><p>导出包含全部录制数据。ZIP 内是标准 SQLite3 ROS 2 bag，解压后使用 <code>ros2 bag info smart_ros2_bag</code>。原始源文件另存于 bag 的归档话题，可按包内 manifest.json 说明还原。</p><p className="dialog-hint">无需 ROS 环境即可查看。当前浏览器导出上限为 2 GiB，实际可用容量受浏览器内存限制。超限会明确停止，不生成部分数据包。</p></div></dialog>
+    <dialog ref={dialog} className="details-dialog" onClose={() => setDetails(false)} onClick={e => { if (e.target === e.currentTarget) setDetails(false); }}><div className="dialog-heading"><h2>数据与配置</h2><button className="icon-button" onClick={() => setDetails(false)} aria-label="关闭详情"><X size={20} /></button></div><div className="dialog-body"><h3>当前录制</h3>{recording ? <><dl><dt>来源</dt><dd>{recording.files.map(file => `${file.name} · ${formatBytes(file.size)}`).join('，')}</dd><dt>时间覆盖</dt><dd>{formatTimestamp(recording.startNs)}<br />{formatTimestamp(recording.endNs)}</dd><dt>记录</dt><dd>{recording.recordCount.toLocaleString()} 条 · {formatTime(duration, true)}</dd><dt>IMU / Odom</dt><dd>{recording.imu.length.toLocaleString()} / {recording.odom.length.toLocaleString()}</dd><dt>左右雷达</dt><dd>{recording.scans.left.length.toLocaleString()} / {recording.scans.right.length.toLocaleString()} 帧</dd><dt>定位轨迹</dt><dd>{recording.localization.length.toLocaleString()} 个采样</dd><dt>补充事件</dt><dd>{externalEvents.length} 个<button className="text-button" onClick={() => eventInput.current?.click()}>导入事件 / app.log</button></dd></dl>{!externalEvents.length && <p className="dialog-hint">record.log 不包含完整业务生命周期。时间轴只显示已记录状态。可导入 app.log 中明确的重定位时间，或补充带时间的事件 JSON。</p>}{recording.warnings.length > 0 && <div className="diagnostics"><h4>数据提示</h4>{recording.warnings.map((warning, index) => <p key={index}>{warning}</p>)}</div>}</> : <p>先选择传感器日志，或体验合成示例。</p>}<h3>独立地图</h3><p>{maps ? `${maps.name} · ${maps.localization ? '定位地图已导入' : '无定位地图'} · ${maps.obstacle ? '障碍物地图已导入' : '无障碍物地图'}` : '地图从单独选择的文件夹读取。需要 YAML 及其对应的 PGM 或 PNG。'}</p><h3>车辆配置</h3><dl><dt>车身轮廓</dt><dd>{(robot.footprint.front + robot.footprint.rear).toFixed(3)} × {(robot.footprint.halfWidth * 2).toFixed(3)} m</dd><dt>参考原点</dt><dd>后轴中心，前 {robot.footprint.front} m，后 {robot.footprint.rear} m</dd><dt>来源</dt><dd>{robot.footprint.source}</dd><dt>传感器外参</dt><dd>优先使用日志内录制的 TF，缺少时使用车辆配置。</dd></dl><button className="secondary-button" onClick={() => robotInput.current?.click()}><Settings2 size={15} />导入 URDF 与 footprint 配置</button><h3>导出与本地使用</h3><p>默认导出全部时段的常用 ROS 话题，与本机转换脚本兼容。ZIP 内是标准 SQLite3 ROS 2 bag，解压后使用 <code>ros2 bag info smart_ros2_bag</code>。可在导出按钮旁的选项中附加原始逐点雷达和原始日志归档。开启归档后，可按包内 manifest.json 说明还原源文件。</p><p className="dialog-hint">无需 ROS 环境即可查看。当前浏览器导出上限为 2 GiB，实际可用容量受浏览器内存限制。超限会明确停止，不生成部分数据包。</p></div></dialog>
     {dragOver && <div className="drop-overlay"><Upload size={38} /><strong>松开以导入传感器日志</strong></div>}
   </div>;
 }

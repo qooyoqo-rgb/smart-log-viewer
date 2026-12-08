@@ -12,12 +12,14 @@ import { parse as parseYaml } from 'yaml';
 import { exportRos2Bag } from '../src/io/rosbag';
 import { indexRecording } from '../src/io/sensor-log';
 
-const [input, output] = process.argv.slice(2);
-if (!input || !output) throw new Error('Usage: npx tsx scripts/check-export.ts INPUT OUTPUT.zip');
+const [input, output, ...flags] = process.argv.slice(2);
+if (flags.some(flag => !['--raw-points', '--source-archive'].includes(flag))) throw new Error('Unknown export option.');
+const settings = { includeRawPointClouds: flags.includes('--raw-points'), includeSourceArchive: flags.includes('--source-archive') };
+if (!input || !output) throw new Error('Usage: npx tsx scripts/check-export.ts INPUT OUTPUT.zip [--raw-points] [--source-archive]');
 const source = new File([await openAsBlob(input)], basename(input));
 const recording = await indexRecording([source]);
 const wasmBinary = await readFile(fileURLToPath(new URL('../node_modules/sql.js/dist/sql-wasm.wasm', import.meta.url)));
-const result = await exportRos2Bag([source], recording, { wasmBinary });
+const result = await exportRos2Bag([source], recording, { wasmBinary, ...settings });
 const zipBytes = new Uint8Array(await result.blob.arrayBuffer());
 await writeFile(output, zipBytes);
 const archive = unzipSync(zipBytes);
@@ -79,7 +81,9 @@ for (const chunk of chunks.sort((a, b) => a.offset - b.offset)) {
   reconstructed.update(chunk.bytes); reconstructedBytes += chunk.bytes.length;
 }
 const reconstructedHash = reconstructed.digest('hex');
-assert.equal(reconstructedBytes, source.size);
-assert.equal(reconstructedHash, sourceHash);
-const summary = { input: basename(input), output, zipBytes: zipBytes.length, sourceBytes: source.size, sourceSha256: sourceHash, reconstructedSha256: reconstructedHash, sourceRecords: recording.recordCount, messageCount, counts, types, databases, manifestCounts: manifest.counts, warnings: result.warnings };
+if (settings.includeSourceArchive) {
+  assert.equal(reconstructedBytes, source.size);
+  assert.equal(reconstructedHash, sourceHash);
+} else assert.equal(reconstructedBytes, 0);
+const summary = { input: basename(input), output, zipBytes: zipBytes.length, sourceBytes: source.size, sourceSha256: sourceHash, reconstructedSha256: settings.includeSourceArchive ? reconstructedHash : null, exportSettings: settings, sourceRecords: recording.recordCount, messageCount, counts, types, databases, manifestCounts: manifest.counts, warnings: result.warnings };
 process.stdout.write(JSON.stringify(summary, null, 2) + '\n');

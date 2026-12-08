@@ -4,7 +4,7 @@
 
 ## 构建和测试
 
-`npm run build` 通过。`npm test -- --maxWorkers=2` 共 69 个测试通过。`npm audit --json` 报告 0 个已知漏洞。构建包含本地 Worker、SQLite WASM 和示例数据。
+`npm run build` 通过。当前 `npm test -- --maxWorkers=2` 共 78 个测试通过。以下早期的完整归档结果保留，当前默认导出与 Worker 修复见末节。`npm audit --json` 报告 0 个已知漏洞。构建包含本地 Worker、SQLite WASM 和示例数据。
 
 ## 真实数据
 
@@ -94,3 +94,13 @@ source /opt/ros/humble/setup.bash
 原生 ROS 2 Humble 成功读取全部 42 个 SQLite 分卷，消息数与元数据一致，没有时间倒退。结果在 `.verification/export/ikea2-limit-2gib-native.json`，完整输出在 `.verification/export/ikea2-limit-2gib.zip`。网页最终 ZIP 仍在内存中汇总，浏览器实际可用容量会影响大文件导出。
 
 独立 Python 验证器也反序列化了全部 668,737 条消息，比对 10,903,066 个原始雷达点及各标量数据，并从归档恢复三个源文件，均与原文件完全一致。结果在 `.verification/export/ikea2-limit-2gib-independent.json`。
+
+## 默认导出与 Worker 修复
+
+读取用户引用的转换任务，并对照实际脚本 bag 后，确认原网页额外写入约 717 MiB 原始逐点雷达和 229 MiB 源文件归档。原始对比在 `.verification/export/size-comparison.json`。用户选择默认使用脚本兼容的常用话题，将原始逐点雷达和源归档设为独立可选项。
+
+当前“宜家2”默认输出为 317,756,928 字节，约 303.0 MiB，共 518,198 条消息。八个话题的名称、消息类型和数量与脚本结果一致。脚本 bag 为 303.6 MiB。不同 SQLite 分卷和封装会影响最终字节数。Python 独立验证器逐条比对标量数据和精确时间，原生 ROS 2 读取全部分卷无时间倒退。证据在 `.verification/export/ikea2-compact-independent.json` 与 `ikea2-compact-native.json`。
+
+浏览器已分别导出默认示例和开启两个附加项的示例，独立验证均通过。开启源归档的示例已恢复出完全相同的源文件。新增四种选项组合测试与五个 Worker 生命周期测试，合计 78 项通过。
+
+Worker 错误已在浏览器复现。打开页面后重新构建会删除旧的带哈希 Worker 文件，旧页面再导入时出现“数据 Worker 异常，请重新导入日志”。现改用稳定的 Worker 入口；启动失败会提示刷新，后台故障后所有待处理请求立即失败，重新导入创建新客户端。故障前截图在 `.verification/screenshots/worker-before.jpg`，导出选项截图在 `export-options.jpg`。

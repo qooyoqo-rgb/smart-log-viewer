@@ -45,5 +45,6 @@ export type RasterMap = {
 };
 export type MapPackage = { name: string; localization: RasterMap | null; obstacle: RasterMap | null; warnings: string[] };
 export type ExportResult = { blob: Blob; filename: string; messageCount: number; sourceBytes: number; warnings: string[] };
+export type BagExportSettings = { includeRawPointClouds: boolean; includeSourceArchive: boolean };
 export type Theme = 'dark' | 'light';
 export type Page = 'lidar' | 'map' | 'imu' | 'odom';

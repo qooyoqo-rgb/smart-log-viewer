@@ -3,7 +3,7 @@ import { MessageWriter } from '@foxglove/rosmsg2-serialization';
 import { strToU8, Zip, ZipPassThrough } from 'fflate';
 import initSqlJs, { type Database, type Statement } from 'sql.js';
 import { stringify } from 'yaml';
-import type { CloudRecord, ExportResult, JobOptions, LidarRecord, OdomRecord, Pose, Quaternion, Recording, RecordRef, Transform, Vec3 } from '../domain';
+import type { BagExportSettings, CloudRecord, ExportResult, JobOptions, LidarRecord, OdomRecord, Pose, Quaternion, Recording, RecordRef, Transform, Vec3 } from '../domain';
 import { iterateRecords, readDecodedRecord } from './sensor-log';
 import schemas from './ros-schemas.json';
 
@@ -219,10 +219,10 @@ function derivedTfEdges(recording: Recording) {
   return { odom, map: odom && add('map', 'ODOM') };
 }
 
-export async function exportRos2Bag(files: readonly File[], recording: Recording, options: JobOptions & { wasmBinary?: Uint8Array } = {}): Promise<ExportResult> {
+export async function exportRos2Bag(files: readonly File[], recording: Recording, options: JobOptions & Partial<BagExportSettings> & { wasmBinary?: Uint8Array } = {}): Promise<ExportResult> {
   abort(options);
   const sourceBytes = files.reduce((total, file) => total + file.size, 0);
-  if (sourceBytes > MAX_BLOB_BYTES) throw new Error('所选源文件已超过 2 GiB 的浏览器导出上限，请使用本机转换器。未生成不完整数据包。');
+  if (options.includeSourceArchive && sourceBytes > MAX_BLOB_BYTES) throw new Error('所选源文件已超过 2 GiB 的浏览器归档上限，请关闭原始日志归档或使用本机转换器。未生成不完整数据包。');
   const SQL = await initSqlJs({ locateFile: () => wasmUrl, ...(options.wasmBinary ? { wasmBinary: Uint8Array.from(options.wasmBinary).buffer } : {}) });
   abort(options);
   const parts: Uint8Array<ArrayBuffer>[] = [];
@@ -237,6 +237,7 @@ export async function exportRos2Bag(files: readonly File[], recording: Recording
   const topics = new Map<string, Topic>();
   const summaries: FileSummary[] = [];
   const warnings = new Set(recording.warnings);
+  const staticValues = new Map<string, string>();
   const odometry = recording.odom.map(record => ({ ...record, pose: normalizedPose(record.pose) })).filter(record => record.pose).sort((a, b) => a.timeNs < b.timeNs ? -1 : a.timeNs > b.timeNs ? 1 : 0);
   const dynamic = derivedTfEdges(recording);
   if (!dynamic.odom || !dynamic.map) warnings.add('Some dynamic TF edges were omitted to avoid a static-owned child frame or a transform cycle.');
@@ -302,6 +303,7 @@ export async function exportRos2Bag(files: readonly File[], recording: Recording
     const archiveTime = recording.startNs;
     let archivedBytes = 0, archived = false, processedRecords = 0;
     const archiveSources = async () => {
+      if (!options.includeSourceArchive) { archived = true; return; }
       for (let source = 0; source < files.length; source++) {
         const file = files[source];
         for (let offset = 0; offset < file.size; offset += SOURCE_CHUNK_BYTES) {
@@ -316,24 +318,25 @@ export async function exportRos2Bag(files: readonly File[], recording: Recording
     };
     for (const indexed of order) {
       if (!archived && indexed.timeNs >= archiveTime) await archiveSources();
-      const { record, ref } = await readDecodedRecord(files, indexed.ref, options);
+      const { record } = await readDecodedRecord(files, indexed.ref, options);
       const timeNs = record.timeNs;
       switch (record.kind) {
         case 'imu': write('/imu', 'sensor_msgs/msg/Imu', timeNs, { header: header(timeNs, 'BASE_LINK'), orientation: quaternion([0, 0, 0, 1]), orientation_covariance: [-1, 0, 0, 0, 0, 0, 0, 0, 0], angular_velocity: vector(record.angularVelocity), angular_velocity_covariance: new Float64Array(9), linear_acceleration: vector(record.linearAcceleration), linear_acceleration_covariance: new Float64Array(9) }); break;
         case 'odometry': {
           const value = normalizedPose(record.pose);
-          if (!value) { warnings.add('Odometry without a valid pose has no typed Odometry representation. Its complete source bytes are archived.'); break; }
+          if (!value) { warnings.add('Odometry without a valid pose has no typed message. Enable the source archive to retain its source bytes.'); break; }
           write('/odom', 'nav_msgs/msg/Odometry', timeNs, { header: header(timeNs, 'ODOM'), child_frame_id: 'BASE_LINK', pose: { pose: pose(value), covariance: new Float64Array(36) }, twist: { twist: { linear: vector(record.linearVelocity ?? [0, 0, 0]), angular: vector(record.angularVelocity ?? [0, 0, 0]) }, covariance: record.linearVelocity && record.angularVelocity ? new Float64Array(36) : Array.from({ length: 36 }, (_, index) => index % 7 === 0 ? 1e12 : 0) } });
           if (!record.linearVelocity || !record.angularVelocity) warnings.add('Missing odometry twist is represented by zero values with 1e12 diagonal uncertainty, not a measured stop.');
           if (dynamic.odom) write('/tf', 'tf2_msgs/msg/TFMessage', timeNs, { transforms: [transform({ ...value, parent: 'ODOM', child: 'BASE_LINK' }, timeNs)] }, 'derived');
           break;
         }
         case 'localization': {
-          write('/smart/localization_meta', 'std_msgs/msg/String', timeNs, { data: json({ status: record.status, score: record.score, sensor_id: record.sensorId, frame_id: record.frameId, time_ns: timeNs, generation: record.generation, generation_gap: record.generationGap, source: ref }) });
           const value = normalizedPose(record.pose);
-          if (!value) { warnings.add('Localization without a valid pose has only its status/score companion and source archive.'); break; }
+          if (!value) { warnings.add('Localization without a valid pose has no Odometry message. Enable the source archive to retain its original metadata.'); break; }
           const frame = record.frameId || 'map';
-          write('/localization', 'geometry_msgs/msg/PoseStamped', timeNs, { header: header(timeNs, frame), pose: pose(value) });
+          const covariance = new Float64Array(36);
+          covariance[0] = record.status; covariance[1] = record.score;
+          write('/localization', 'nav_msgs/msg/Odometry', timeNs, { header: header(timeNs, frame), child_frame_id: 'BASE_LINK', pose: { pose: pose(value), covariance }, twist: { twist: { linear: vector([0, 0, 0]), angular: vector([0, 0, 0]) }, covariance: new Float64Array(36) } });
           if (dynamic.map && frame === 'map') {
             const odom = interpolateOdom(odometry, timeNs);
             if (odom) write('/tf', 'tf2_msgs/msg/TFMessage', timeNs, { transforms: [transform(mapToOdom(value, odom), timeNs)] }, 'derived');
@@ -342,16 +345,17 @@ export async function exportRos2Bag(files: readonly File[], recording: Recording
           if (frame !== 'map') warnings.add('Dynamic map-to-ODOM TF was omitted for localization recorded in a non-map frame. The typed localization retains its recorded frame.');
           break;
         }
-        case 'wheel':
-          write('/wheel_speeds', 'geometry_msgs/msg/Vector3Stamped', timeNs, { header: header(timeNs, 'BASE_LINK'), vector: { x: record.leftMmps / 1000, y: record.rightMmps / 1000, z: 0 } });
-          write('/wheel_motion', 'geometry_msgs/msg/TwistStamped', timeNs, { header: header(timeNs, 'BASE_LINK'), twist: { linear: { x: record.linearVelocity, y: 0, z: 0 }, angular: { x: 0, y: 0, z: record.angularVelocity } } });
+        case 'wheel': {
+          const frame = record.frameId || 'BASE_LINK';
+          write('/wheel_motion', 'nav_msgs/msg/Odometry', timeNs, { header: header(timeNs, frame), child_frame_id: frame, pose: { pose: pose({ position: [record.leftMmps, record.rightMmps, 0], orientation: [0, 0, 0, 1] }), covariance: new Float64Array(36) }, twist: { twist: { linear: vector([record.linearVelocity, 0, 0]), angular: vector([0, 0, record.angularVelocity]) }, covariance: new Float64Array(36) } });
           break;
+        }
         case 'lidar': {
           const side = sideTopic(record.sensorId);
-          write(side ? `/points_${side}` : safeTopic(record.sensorId), 'sensor_msgs/msg/PointCloud2', timeNs, lidarCloud(record));
+          if (options.includeRawPointClouds) write(side ? `/points_${side}` : safeTopic(record.sensorId), 'sensor_msgs/msg/PointCloud2', timeNs, lidarCloud(record));
           const scan = side ? derivedScan(record, side) : null;
           if (side && scan) write(`/scan_${side}`, 'sensor_msgs/msg/LaserScan', timeNs, scan, 'derived');
-          else warnings.add('Derived LaserScan is omitted where scan bounds, angle/time ordering, or span fail the reference converter checks. Complete rays remain in PointCloud2 and the source archive.');
+          else warnings.add('LaserScan omitted where scan bounds, angle/time ordering, or span fail the reference checks. Enable raw point clouds or the source archive to retain the original rays.');
           break;
         }
         case 'cloud': {
@@ -362,28 +366,35 @@ export async function exportRos2Bag(files: readonly File[], recording: Recording
         case 'static': {
           const transforms = record.transforms.flatMap(value => {
             const normalized = normalizedPose(value);
-            if (!normalized || !value.parent || !value.child) { warnings.add('An invalid recorded static transform is retained only in the complete source archive.'); return []; }
-            return [transform({ ...value, ...normalized }, timeNs)];
+            if (!normalized || !value.parent || !value.child) { warnings.add('Invalid static transforms have no TF message. Enable the source archive to retain their source bytes.'); return []; }
+            const spec = { ...value, ...normalized };
+            const key = `${spec.parent}\0${spec.child}`;
+            const signature = json(spec);
+            if (staticValues.get(key) === signature) return [];
+            staticValues.set(key, signature);
+            return [transform(spec, timeNs)];
           });
-          write('/tf_static', 'tf2_msgs/msg/TFMessage', timeNs, { transforms });
+          if (transforms.length) write('/tf_static', 'tf2_msgs/msg/TFMessage', timeNs, { transforms });
           break;
         }
-        case 'unknown': warnings.add('Unsupported semantic records are retained byte-for-byte in the source archive.'); break;
+        case 'unknown': warnings.add(options.includeSourceArchive ? 'Unsupported semantic records are retained byte-for-byte in the source archive.' : 'Unsupported semantic records have no ROS topic. Enable the source archive to retain them byte-for-byte.'); break;
       }
       if (++processedRecords % 128 === 0) { options.onProgress?.({ phase: 'export', done: processedRecords, total: order.length, detail: 'Serializing every sensor stream in timestamp order' }); await new Promise<void>(resolve => setTimeout(resolve, 0)); }
     }
     if (!archived) await archiveSources();
+    if (!messageCount) throw new Error('录制中没有可转换的 ROS 话题。可开启原始日志归档以保存源数据。');
     const manifestTime = end;
     const manifest = {
-      format: 'SMART local-first complete-source ROS 2 bag', version: 1, ros_distro: 'humble', sensor_schema: 'Cartographer SensorRecorder SensorLogEntry',
+      format: 'SMART script-compatible ROS 2 bag', version: 2, ros_distro: 'humble', sensor_schema: 'Cartographer SensorRecorder SensorLogEntry',
+      export_options: { include_raw_point_clouds: Boolean(options.includeRawPointClouds), include_source_archive: Boolean(options.includeSourceArchive) },
       sources: files.map((file, ordinal) => ({ ordinal, name: file.name, relative_path: file.webkitRelativePath || file.name, size: file.size })),
-      source_archive: { topic: '/smart/source_chunks', type: 'std_msgs/msg/UInt8MultiArray', encoding: 'Original file bytes without a prefix. layout.dim[0].label is smart-source-v1;source=<zero-based ordinal>;offset=<decimal byte offset>. data_offset is zero. Sort chunks by source and offset, then concatenate data.', chunk_bytes: SOURCE_CHUNK_BYTES, timestamp_ns: archiveTime.toString(), timestamp_policy: 'Archive time only. Uses recording start or zero if no measurement exists. Zero sensor times remain zero in typed messages.' },
+      source_archive: { enabled: Boolean(options.includeSourceArchive), topic: '/smart/source_chunks', type: 'std_msgs/msg/UInt8MultiArray', encoding: 'When enabled: original file bytes without a prefix. layout.dim[0].label is smart-source-v1;source=<zero-based ordinal>;offset=<decimal byte offset>. data_offset is zero. Sort chunks by source and offset, then concatenate data.', chunk_bytes: SOURCE_CHUNK_BYTES, timestamp_ns: archiveTime.toString(), timestamp_policy: 'Archive time only. Uses recording start or zero if no measurement exists. Zero sensor times remain zero in typed messages.' },
       chronology: { order: 'All source records sorted by exact timestamp, then source ordinal. Original payloads are lazily reread by source reference. Archive chunks are inserted at their archive timestamp before later sensor times. The session manifest uses the final bag timestamp. SQLite files have nonoverlapping chronological ranges, with equal timestamps permitted at boundaries.', manifest_timestamp_ns: manifestTime.toString() },
-      counts: { source_records: order.length, typed_messages: typedCount, derived_messages: derivedCount, source_chunks: sourceChunks, source_bytes: archivedBytes, manifest_messages: 1 },
-      policy: { selection: 'Every selected input byte and every decoded record. No trimming, deduplication, tab, visibility, clock, window, map, ROI or point filtering in PointCloud2 and the source archive.', timestamps: 'Exact integer nanoseconds. Wheel source timestamps originated as binary64 seconds; normalized conversion rounds to the nearest nanosecond.', imu: 'Already body aligned, BASE_LINK. Orientation unknown.', odometry: 'ODOM to BASE_LINK. Missing twist uses large diagonal uncertainty. Valid recorded quaternions are normalized for typed pose and TF, matching the reference converter.', localization: 'Recorded frame or map fallback; status/score and source identity on /smart/localization_meta. NaN and infinities are strings in JSON.', lidar: 'One PointCloud2 point for every original ray, including invalid values. time_sec/time_nanosec and timestamp_ns_low/high retain exact original per-ray uint64 time, including zero. time is seconds relative to header. Range, angle and intensity are float64. intensity_present retains the recorded scan flag independently of intensity values.', clouds: 'Every cloud stream retains frame, XYZ, relative float32 time and repeated origin fields.', laser_scan: { reference: 'carto/scripts/sensorlog_to_rosbag2.py Messages.laser', projection: 'Explicitly derived scan with a 0.8 degree grid, nearest bin using ties-to-even, minimum range per bin, infinity for empty bins, no intensity. Header is first ray acquisition time; bag row uses recorded stop time. Reference bounds/order/span checks apply.', configuration: SCAN_RANGES }, tf: 'Recorded static transforms at recorded times. Dynamic ODOM to BASE_LINK from odometry. map to ODOM requires a bracketing odometry interval at most 200 ms. Static-owned children and transform cycles suppress derived dynamic edges.' },
+      counts: { source_records: order.length, typed_messages: typedCount, derived_messages: derivedCount, source_chunks: sourceChunks, source_bytes: archivedBytes, manifest_messages: options.includeSourceArchive ? 1 : 0 },
+      policy: { selection: 'Every selected recording time. No tab, visibility, clock or chart-window trimming. Standard topics follow convert_sensorlog_to_ros2_bag.py. Raw per-ray PointCloud2 and complete input-byte archival are independent optional additions. Identical static TF updates are deduplicated.', timestamps: 'Exact integer nanoseconds. Wheel source timestamps originated as binary64 seconds; normalized conversion rounds to the nearest nanosecond.', imu: 'Already body aligned, BASE_LINK. Orientation unknown.', odometry: 'ODOM to BASE_LINK. Missing twist uses large diagonal uncertainty. Valid recorded quaternions are normalized for typed pose and TF, matching the reference converter.', localization: 'nav_msgs/Odometry in the recorded frame or map fallback. pose.covariance[0]=status and [1]=score, including NaN. child_frame_id=BASE_LINK.', lidar: 'Optional: one PointCloud2 point for every original ray, including invalid values. time_sec/time_nanosec and timestamp_ns_low/high retain exact original per-ray uint64 time, including zero. time is seconds relative to header. Range, angle and intensity are float64. intensity_present retains the recorded scan flag independently of intensity values.', clouds: 'Every cloud stream retains frame, XYZ, relative float32 time and repeated origin fields.', laser_scan: { reference: 'carto/scripts/sensorlog_to_rosbag2.py Messages.laser', projection: 'Explicitly derived scan with a 0.8 degree grid, nearest bin using ties-to-even, minimum range per bin, infinity for empty bins, no intensity. Header is first ray acquisition time; bag row uses recorded stop time. Reference bounds/order/span checks apply.', configuration: SCAN_RANGES }, tf: 'Recorded static transforms at recorded times, omitting identical repeated values. Dynamic ODOM to BASE_LINK from odometry. map to ODOM requires a bracketing odometry interval at most 200 ms. Static-owned children and transform cycles suppress derived dynamic edges.' },
       limits: { blob_output_bytes: MAX_BLOB_BYTES, sqlite_target_bytes: DATABASE_TARGET_BYTES, maximum_message_bytes: DATABASE_TARGET_BYTES - 1024 * 1024 }, warnings: [...warnings],
     };
-    write('/smart/session', 'std_msgs/msg/String', manifestTime, { data: json(manifest) }, 'manifest');
+    if (options.includeSourceArchive) write('/smart/session', 'std_msgs/msg/String', manifestTime, { data: json(manifest) }, 'manifest');
     finishDatabase();
     const metadata = { rosbag2_bagfile_information: { version: 5, storage_identifier: 'sqlite3', duration: { nanoseconds: end - start }, starting_time: { nanoseconds_since_epoch: start }, message_count: messageCount, topics_with_message_count: [...topics.values()].map(topic => ({ topic_metadata: { name: topic.name, type: topic.type, serialization_format: 'cdr', offered_qos_profiles: topic.qos }, message_count: topic.count })), compression_format: '', compression_mode: '', relative_file_paths: summaries.map(file => file.path), files: summaries } };
     addFile('metadata.yaml', strToU8(stringify(metadata)));

@@ -6,7 +6,7 @@ Absolute sensor times are bigint nanoseconds. Rendering converts only difference
 
 ## Design selection
 
-Candidate B is the base. Chunked SQLite3 output works with the installed ROS 2 environment without adding an MCAP storage plugin. Candidate A contributes immutable File-offset indexes, recorded-first sensor transforms, and exact source-byte archival. Both candidates reject loading all decoded laser frames, inferring lifecycle commands from sensor silence, and using a converter's trimming defaults for all-data export.
+Candidate B is the base. Chunked SQLite3 output works with the installed ROS 2 environment without adding an MCAP storage plugin. Candidate A contributes immutable File-offset indexes, recorded-first sensor transforms, and optional exact source-byte archival. Both candidates reject loading all decoded laser frames, inferring lifecycle commands from sensor silence, and using a converter's trimming defaults for all-data export.
 
 The alternatives were native indexed processing, a Python browser runtime, and SQLite-first import. Native indexed processing keeps import independent from export storage. Python adds large runtime dependencies. A database-first import retains a second full data representation before the user asks to export.
 
@@ -33,3 +33,9 @@ MapChoice is one value, so two map backgrounds cannot overlay. Localization and 
 | Test Behavior, Not Implementation | Compare real values and decoded output using independent Python tooling. |
 | Prove It Works | Verify imports, exports and interactions on real files and in the actual browser. |
 | Sequence Work into Verifiable Units | Check decoding and bag round-trip before completing the UI. |
+
+## Default export and worker lifecycle
+
+The default export follows the eight common topics in `convert_sensorlog_to_ros2_bag.py`. Raw per-ray PointCloud2 and source-byte archival are independent options, both initially disabled. Wheel and localization messages use the reference Odometry conventions. Identical static transforms are deduplicated. All selected recording times remain included.
+
+The worker entry filename stays stable across static builds. This prevents a loaded page from requesting a deleted hashed worker entry after rebuilding. A startup message distinguishes module loading from later processing failure. Fatal workers terminate and reject current and future requests. A new import creates a fresh client. Constructor failures pass through the same import cleanup path.

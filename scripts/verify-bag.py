@@ -70,7 +70,7 @@ def expected_messages(sources, entry_type):
                 expected['/imu' if kind == 'imu' else '/odom'].append((timestamp, value))
             elif kind == 'localization':
                 timestamp = value.fixed_frame_pose.timestamp * 100
-                expected['/localization'].append((timestamp, value.fixed_frame_pose))
+                expected['/localization'].append((timestamp, value))
                 expected['/smart/localization_meta'].append((timestamp, value))
             elif kind == 'wheel_motion':
                 timestamp = int((Decimal.from_float(value.timestamp) * 1_000_000_000).to_integral_value(rounding=ROUND_HALF_UP))
@@ -103,6 +103,15 @@ def verify(args):
         metadata = YAML(typ='safe').load(metadata_path.read_text())['rosbag2_bagfile_information']
         manifest = json.loads((bag / 'manifest.json').read_text())
         assert manifest['counts']['source_records'] == source_count
+        modern = manifest.get('version', 1) >= 2
+        archive_enabled = manifest.get('source_archive', {}).get('enabled', True)
+        if modern:
+            expected.pop('/wheel_speeds', None)
+            expected.pop('/smart/localization_meta', None)
+            if not manifest['export_options']['include_raw_point_clouds']:
+                expected.pop('/points_left', None)
+                expected.pop('/points_right', None)
+            expected_counts = {topic: len(values) for topic, values in expected.items()}
         previous = None
         db_total = 0
         database_proof = []
@@ -147,7 +156,10 @@ def verify(args):
                         equal_vector(message.twist.twist.linear, original.linear_velocity)
                         equal_vector(message.twist.twist.angular, original.angular_velocity)
                     elif topic == '/localization':
-                        equal_pose(message.pose, original.pose)
+                        equal_pose(message.pose.pose if modern else message.pose, original.fixed_frame_pose.pose)
+                        if modern:
+                            equal_number(message.pose.covariance[0], original.localization_status)
+                            equal_number(message.pose.covariance[1], original.scan_match_score)
                     elif topic == '/smart/localization_meta':
                         value = json.loads(message.data)
                         assert value['status'] == original.localization_status
@@ -157,8 +169,12 @@ def verify(args):
                         equal_number(message.vector.x, original.left_speed_mmps / 1000)
                         equal_number(message.vector.y, original.right_speed_mmps / 1000)
                     elif topic == '/wheel_motion':
-                        equal_number(message.twist.linear.x, original.linear_velocity_mps)
-                        equal_number(message.twist.angular.z, original.angular_velocity_radps)
+                        twist = message.twist.twist if modern else message.twist
+                        equal_number(twist.linear.x, original.linear_velocity_mps)
+                        equal_number(twist.angular.z, original.angular_velocity_radps)
+                        if modern:
+                            equal_number(message.pose.pose.position.x, original.left_speed_mmps)
+                            equal_number(message.pose.pose.position.y, original.right_speed_mmps)
                     elif topic.startswith('/points_'):
                         assert message.width == len(original.points)
                         assert message.height == 1 and not message.is_bigendian
@@ -191,8 +207,11 @@ def verify(args):
                 assert offset == len(reconstructed)
                 reconstructed.extend(data)
             original = source.read_bytes()
-            assert reconstructed == original, 'Complete source archive differs'
-            hashes.append({'source': source.name, 'bytes': len(original), 'sha256': hashlib.sha256(original).hexdigest()})
+            if archive_enabled:
+                assert reconstructed == original, 'Complete source archive differs'
+            else:
+                assert not reconstructed
+            hashes.append({'source': source.name, 'bytes': len(original), 'sha256': hashlib.sha256(original).hexdigest(), 'archive_recovered': archive_enabled})
     return {'result': 'passed', 'bag': str(args.bag), 'source_records': source_count, 'messages_deserialized': sum(counts.values()), 'typed_counts_compared': expected_counts, 'rays_compared': compared_rays, 'topics': dict(counts), 'databases': database_proof, 'sources': hashes}
 
 

@@ -27,10 +27,12 @@ self.onmessage = async ({ data }) => {
       result = frame;
     } else if (type === 'export') {
       if (!recording) throw new Error('请先导入日志。');
-      result = await exportRos2Bag(files, recording, { onProgress });
+      result = await exportRos2Bag(files, recording, { ...data.settings, onProgress });
     } else throw new Error('未知数据任务。');
     self.postMessage({ id, type: 'result', result });
   } catch (error) {
     self.postMessage({ id, type: 'error', error: error instanceof Error ? error.message : String(error) });
   }
 };
+
+self.postMessage({ type: 'ready' });

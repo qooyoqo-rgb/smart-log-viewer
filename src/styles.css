@@ -76,6 +76,11 @@ select option { background: var(--panel); color: var(--text); }
 .dropdown summary::-webkit-details-marker { display: none; }
 .dropdown summary:hover { background: var(--panel-hover); }
 .dropdown-panel { position: absolute; z-index: 30; top: calc(100% + 8px); right: 0; padding: 5px; min-width: 220px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--shadow); }
+.export-options { padding: 12px; width: 260px; }
+.export-options strong { display: block; margin-bottom: 12px; font-size: 13px; }
+.export-options label { display: flex; align-items: center; gap: 8px; padding: 8px 0; font-size: 14px; white-space: nowrap; cursor: pointer; }
+.export-options input { accent-color: var(--accent); }
+.export-options small { display: block; margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .dropdown-panel > button { display: flex; width: 100%; justify-content: flex-start; border: 0; background: transparent; }
 .icon-button { display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0; border: 1px solid transparent; background: transparent; color: var(--muted); }
 .icon-button:hover { border-color: var(--border); }

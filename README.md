@@ -1,5 +1,7 @@
 # SMART Log Viewer
 
+**在线使用：<https://qooyoqo-rgb.github.io/smart-log-viewer/>**
+
 在浏览器里直接打开 Smart 的 `record.log`，同步查看左右雷达、地图与定位轨迹、IMU 和 Odom，并导出全部数据为 ROS 2 bag。传感器日志与地图在本地处理。
 
 ## 本地启动
@@ -7,7 +9,8 @@
 需要 Node.js 22 或更新版本和 npm。运行以下命令。
 
 ```bash
-cd /home/marcoxu/workspace/smart-log-viewer
+git clone https://github.com/qooyoqo-rgb/smart-log-viewer.git
+cd smart-log-viewer
 ./start.sh
 ```
 
@@ -42,7 +45,9 @@ ros2 bag info smart_ros2_bag
 ros2 bag play smart_ros2_bag --clock
 ```
 
-导出始终读取全部选中日志。当前播放时间、图表窗口和可见性不会裁剪输出。标准消息包括 IMU、Odom、轮速、定位、点云、派生 LaserScan 与 TF。每个原始文件的完整字节也保存在 `/smart/source_chunks`，包括未知记录和未完成的末尾。包内 `manifest.json` 描述消息映射、雷达过滤、数据提示与恢复方法。
+导出始终读取全部选中日志。当前播放时间、图表窗口和可见性不会裁剪输出。默认导出 `/imu`、`/odom`、`/wheel_motion`、`/localization`、`/scan_left`、`/scan_right`、`/tf` 和 `/tf_static`，话题类型与 `convert_sensorlog_to_ros2_bag.py` 兼容。轮速和定位均使用 `nav_msgs/msg/Odometry`。相同静态外参不重复写入。
+
+展开导出按钮旁的 **导出选项**，可独立勾选 **包含原始逐点雷达** 和 **包含原始日志归档**。两项默认关闭。开启归档时，每个原始文件的完整字节保存在 `/smart/source_chunks`，包括未知记录和未完成的末尾。包内 `manifest.json` 描述本次选项、消息映射、雷达过滤、数据提示与恢复方法。
 
 浏览器导出 ZIP 上限为 2 GiB，单条序列化消息上限为 31 MiB。超过限制会明确报错，不生成不完整 bag。ZIP 在内存中汇总，实际可导出的大小还受浏览器可用内存限制。较大的录制可继续使用本机 Python 转换器。
 
