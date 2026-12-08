@@ -1,0 +1,30 @@
+{
+  "basis": "relative_seconds",
+  "events": [
+    {
+      "time_seconds": 0,
+      "kind": "localization-stop",
+      "label": "未建图 / 未定位"
+    },
+    {
+      "time_seconds": 8,
+      "kind": "mapping-start",
+      "label": "开始建图"
+    },
+    {
+      "time_seconds": 28,
+      "kind": "mapping-end",
+      "label": "结束建图"
+    },
+    {
+      "time_seconds": 32,
+      "kind": "relocalization",
+      "label": "重定位"
+    },
+    {
+      "time_seconds": 34,
+      "kind": "localization-start",
+      "label": "定位中"
+    }
+  ]
+}

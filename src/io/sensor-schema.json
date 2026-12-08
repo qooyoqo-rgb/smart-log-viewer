@@ -1,0 +1,558 @@
+{
+  "nested": {
+    "cartographer": {
+      "nested": {
+        "transform": {
+          "nested": {
+            "proto": {
+              "nested": {
+                "Vector2d": {
+                  "fields": {
+                    "x": {
+                      "type": "double",
+                      "id": 1
+                    },
+                    "y": {
+                      "type": "double",
+                      "id": 2
+                    }
+                  }
+                },
+                "Vector2f": {
+                  "fields": {
+                    "x": {
+                      "type": "float",
+                      "id": 1
+                    },
+                    "y": {
+                      "type": "float",
+                      "id": 2
+                    }
+                  }
+                },
+                "Vector3d": {
+                  "fields": {
+                    "x": {
+                      "type": "double",
+                      "id": 1
+                    },
+                    "y": {
+                      "type": "double",
+                      "id": 2
+                    },
+                    "z": {
+                      "type": "double",
+                      "id": 3
+                    }
+                  }
+                },
+                "Vector3f": {
+                  "fields": {
+                    "x": {
+                      "type": "float",
+                      "id": 1
+                    },
+                    "y": {
+                      "type": "float",
+                      "id": 2
+                    },
+                    "z": {
+                      "type": "float",
+                      "id": 3
+                    }
+                  }
+                },
+                "Vector4f": {
+                  "fields": {
+                    "x": {
+                      "type": "float",
+                      "id": 1
+                    },
+                    "y": {
+                      "type": "float",
+                      "id": 2
+                    },
+                    "z": {
+                      "type": "float",
+                      "id": 3
+                    },
+                    "t": {
+                      "type": "float",
+                      "id": 4
+                    }
+                  }
+                },
+                "Quaterniond": {
+                  "fields": {
+                    "x": {
+                      "type": "double",
+                      "id": 1
+                    },
+                    "y": {
+                      "type": "double",
+                      "id": 2
+                    },
+                    "z": {
+                      "type": "double",
+                      "id": 3
+                    },
+                    "w": {
+                      "type": "double",
+                      "id": 4
+                    }
+                  }
+                },
+                "Quaternionf": {
+                  "fields": {
+                    "x": {
+                      "type": "float",
+                      "id": 1
+                    },
+                    "y": {
+                      "type": "float",
+                      "id": 2
+                    },
+                    "z": {
+                      "type": "float",
+                      "id": 3
+                    },
+                    "w": {
+                      "type": "float",
+                      "id": 4
+                    }
+                  }
+                },
+                "Rigid2d": {
+                  "fields": {
+                    "translation": {
+                      "type": ".cartographer.transform.proto.Vector2d",
+                      "id": 1
+                    },
+                    "rotation": {
+                      "type": "double",
+                      "id": 2
+                    }
+                  }
+                },
+                "Rigid2f": {
+                  "fields": {
+                    "translation": {
+                      "type": ".cartographer.transform.proto.Vector2f",
+                      "id": 1
+                    },
+                    "rotation": {
+                      "type": "float",
+                      "id": 2
+                    }
+                  }
+                },
+                "Rigid3d": {
+                  "fields": {
+                    "translation": {
+                      "type": ".cartographer.transform.proto.Vector3d",
+                      "id": 1
+                    },
+                    "rotation": {
+                      "type": ".cartographer.transform.proto.Quaterniond",
+                      "id": 2
+                    }
+                  }
+                },
+                "Rigid3f": {
+                  "fields": {
+                    "translation": {
+                      "type": ".cartographer.transform.proto.Vector3f",
+                      "id": 1
+                    },
+                    "rotation": {
+                      "type": ".cartographer.transform.proto.Quaternionf",
+                      "id": 2
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "sensor": {
+          "nested": {
+            "proto": {
+              "nested": {
+                "RangefinderPoint": {
+                  "fields": {
+                    "position": {
+                      "type": ".cartographer.transform.proto.Vector3f",
+                      "id": 1
+                    }
+                  }
+                },
+                "TimedRangefinderPoint": {
+                  "fields": {
+                    "position": {
+                      "type": ".cartographer.transform.proto.Vector3f",
+                      "id": 1
+                    },
+                    "time": {
+                      "type": "float",
+                      "id": 2
+                    }
+                  }
+                },
+                "CompressedPointCloud": {
+                  "fields": {
+                    "num_points": {
+                      "type": "int32",
+                      "id": 1
+                    },
+                    "point_data": {
+                      "type": "int32",
+                      "id": 3,
+                      "rule": "repeated"
+                    }
+                  }
+                },
+                "TimedPointCloudData": {
+                  "fields": {
+                    "timestamp": {
+                      "type": "int64",
+                      "id": 1
+                    },
+                    "origin": {
+                      "type": ".cartographer.transform.proto.Vector3f",
+                      "id": 2
+                    },
+                    "point_data_legacy": {
+                      "type": ".cartographer.transform.proto.Vector4f",
+                      "id": 3,
+                      "rule": "repeated"
+                    },
+                    "point_data": {
+                      "type": ".cartographer.sensor.proto.TimedRangefinderPoint",
+                      "id": 4,
+                      "rule": "repeated"
+                    },
+                    "intensities": {
+                      "type": "float",
+                      "id": 5,
+                      "rule": "repeated"
+                    }
+                  }
+                },
+                "RangeData": {
+                  "fields": {
+                    "origin": {
+                      "type": ".cartographer.transform.proto.Vector3f",
+                      "id": 1
+                    },
+                    "returns_legacy": {
+                      "type": ".cartographer.transform.proto.Vector3f",
+                      "id": 2,
+                      "rule": "repeated"
+                    },
+                    "misses_legacy": {
+                      "type": ".cartographer.transform.proto.Vector3f",
+                      "id": 3,
+                      "rule": "repeated"
+                    },
+                    "returns": {
+                      "type": ".cartographer.sensor.proto.RangefinderPoint",
+                      "id": 4,
+                      "rule": "repeated"
+                    },
+                    "misses": {
+                      "type": ".cartographer.sensor.proto.RangefinderPoint",
+                      "id": 5,
+                      "rule": "repeated"
+                    }
+                  }
+                },
+                "ImuData": {
+                  "fields": {
+                    "timestamp": {
+                      "type": "int64",
+                      "id": 1
+                    },
+                    "linear_acceleration": {
+                      "type": ".cartographer.transform.proto.Vector3d",
+                      "id": 2
+                    },
+                    "angular_velocity": {
+                      "type": ".cartographer.transform.proto.Vector3d",
+                      "id": 3
+                    }
+                  }
+                },
+                "OdometryData": {
+                  "fields": {
+                    "timestamp": {
+                      "type": "int64",
+                      "id": 1
+                    },
+                    "pose": {
+                      "type": ".cartographer.transform.proto.Rigid3d",
+                      "id": 2
+                    },
+                    "linear_velocity": {
+                      "type": ".cartographer.transform.proto.Vector3d",
+                      "id": 3
+                    },
+                    "angular_velocity": {
+                      "type": ".cartographer.transform.proto.Vector3d",
+                      "id": 4
+                    }
+                  }
+                },
+                "FixedFramePoseData": {
+                  "fields": {
+                    "timestamp": {
+                      "type": "int64",
+                      "id": 1
+                    },
+                    "pose": {
+                      "type": ".cartographer.transform.proto.Rigid3d",
+                      "id": 2
+                    }
+                  }
+                },
+                "LandmarkData": {
+                  "fields": {
+                    "timestamp": {
+                      "type": "int64",
+                      "id": 1
+                    },
+                    "landmark_observations": {
+                      "type": ".cartographer.sensor.proto.LandmarkData.LandmarkObservation",
+                      "id": 2,
+                      "rule": "repeated"
+                    }
+                  },
+                  "nested": {
+                    "LandmarkObservation": {
+                      "fields": {
+                        "id": {
+                          "type": "bytes",
+                          "id": 1
+                        },
+                        "landmark_to_tracking_transform": {
+                          "type": ".cartographer.transform.proto.Rigid3d",
+                          "id": 2
+                        },
+                        "translation_weight": {
+                          "type": "double",
+                          "id": 3
+                        },
+                        "rotation_weight": {
+                          "type": "double",
+                          "id": 4
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "robot_recorder": {
+      "nested": {
+        "proto": {
+          "nested": {
+            "RecordedLocalizationPose": {
+              "fields": {
+                "fixed_frame_pose": {
+                  "type": ".cartographer.sensor.proto.FixedFramePoseData",
+                  "id": 1
+                },
+                "localization_status": {
+                  "type": "int32",
+                  "id": 2
+                },
+                "scan_match_score": {
+                  "type": "double",
+                  "id": 3
+                }
+              }
+            },
+            "RecordedStaticTransform": {
+              "fields": {
+                "parent_frame_id": {
+                  "type": "string",
+                  "id": 1
+                },
+                "child_frame_id": {
+                  "type": "string",
+                  "id": 2
+                },
+                "transform": {
+                  "type": ".cartographer.transform.proto.Rigid3d",
+                  "id": 3
+                }
+              }
+            },
+            "RecordedStaticTransforms": {
+              "fields": {
+                "timestamp_ns": {
+                  "type": "uint64",
+                  "id": 1
+                },
+                "transforms": {
+                  "type": ".robot_recorder.proto.RecordedStaticTransform",
+                  "id": 2,
+                  "rule": "repeated"
+                }
+              }
+            },
+            "RecordedLidarPoint": {
+              "fields": {
+                "angle_rad": {
+                  "type": "double",
+                  "id": 1
+                },
+                "distance_m": {
+                  "type": "double",
+                  "id": 2
+                },
+                "intensity": {
+                  "type": "double",
+                  "id": 3
+                },
+                "timestamp_ns": {
+                  "type": "uint64",
+                  "id": 4
+                }
+              }
+            },
+            "RecordedLidarScan": {
+              "fields": {
+                "timestamp_start_ns": {
+                  "type": "uint64",
+                  "id": 1
+                },
+                "timestamp_stop_ns": {
+                  "type": "uint64",
+                  "id": 2
+                },
+                "model_code": {
+                  "type": "int32",
+                  "id": 3
+                },
+                "intensity_flag": {
+                  "type": "bool",
+                  "id": 4
+                },
+                "speed_rpm": {
+                  "type": "double",
+                  "id": 5
+                },
+                "error_code": {
+                  "type": "int32",
+                  "id": 6
+                },
+                "points": {
+                  "type": ".robot_recorder.proto.RecordedLidarPoint",
+                  "id": 7,
+                  "rule": "repeated"
+                }
+              }
+            },
+            "RecordedWheelMotion": {
+              "fields": {
+                "timestamp": {
+                  "type": "double",
+                  "id": 1
+                },
+                "left_speed_mmps": {
+                  "type": "int32",
+                  "id": 2
+                },
+                "right_speed_mmps": {
+                  "type": "int32",
+                  "id": 3
+                },
+                "linear_velocity_mps": {
+                  "type": "double",
+                  "id": 4
+                },
+                "angular_velocity_radps": {
+                  "type": "double",
+                  "id": 5
+                }
+              }
+            },
+            "SensorLogEntry": {
+              "fields": {
+                "sensor_id": {
+                  "type": "string",
+                  "id": 1
+                },
+                "frame_id": {
+                  "type": "string",
+                  "id": 2
+                },
+                "generation": {
+                  "type": "uint64",
+                  "id": 3
+                },
+                "previous_generation": {
+                  "type": "uint64",
+                  "id": 4
+                },
+                "generation_gap": {
+                  "type": "uint64",
+                  "id": 5
+                },
+                "capture_monotonic_ns": {
+                  "type": "int64",
+                  "id": 6
+                },
+                "imu": {
+                  "type": ".cartographer.sensor.proto.ImuData",
+                  "id": 10
+                },
+                "odometry": {
+                  "type": ".cartographer.sensor.proto.OdometryData",
+                  "id": 11
+                },
+                "timed_point_cloud": {
+                  "type": ".cartographer.sensor.proto.TimedPointCloudData",
+                  "id": 12
+                },
+                "localization": {
+                  "type": ".robot_recorder.proto.RecordedLocalizationPose",
+                  "id": 13
+                },
+                "static_transforms": {
+                  "type": ".robot_recorder.proto.RecordedStaticTransforms",
+                  "id": 14
+                },
+                "lidar_scan": {
+                  "type": ".robot_recorder.proto.RecordedLidarScan",
+                  "id": 15
+                },
+                "wheel_motion": {
+                  "type": ".robot_recorder.proto.RecordedWheelMotion",
+                  "id": 16
+                }
+              },
+              "oneofs": {
+                "sensor_data": {
+                  "oneof": [
+                    "imu",
+                    "odometry",
+                    "timed_point_cloud",
+                    "localization",
+                    "static_transforms",
+                    "lidar_scan",
+                    "wheel_motion"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

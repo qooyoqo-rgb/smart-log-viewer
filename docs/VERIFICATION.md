@@ -1,0 +1,96 @@
+# 验证记录
+
+本次交付验证静态网页直接导入 Smart 日志、共享播放时间、独立地图和全部 ROS 2 bag 导出。验证在本地完成，没有部署，也没有修改产品仓库或原始数据。
+
+## 构建和测试
+
+`npm run build` 通过。`npm test -- --maxWorkers=2` 共 69 个测试通过。`npm audit --json` 报告 0 个已知漏洞。构建包含本地 Worker、SQLite WASM 和示例数据。
+
+## 真实数据
+
+真实录制包含 9,180 条源记录，传感器时间跨度为 27.909 秒。计数如下。
+
+| 记录 | 数量 |
+| --- | ---: |
+| IMU | 2,787 |
+| Odometry | 2,785 |
+| WheelMotion | 2,785 |
+| 左雷达 | 279 |
+| 右雷达 | 280 |
+| Localization | 263 |
+| StaticTransforms | 1 |
+
+解析结果与产品 Python protobuf 描述符独立解码结果一致。真实地图的两张 694 × 576 栅格已与 Pillow 和 Python YAML 读取结果逐字节比较。PNG 的浏览器解码探针也通过。
+
+私有录制与地图只用于本机验证，没有加入 `public/`。公开示例是脚本生成的合成数据。
+
+## 浏览器下载的 ROS 2 bag
+
+最终正式构建的导出按钮生成 15,842 条 ROS 消息。`scripts/verify-bag.py` 使用 Python `rosbags` 的 Humble 类型库反序列化每条消息，检查所有话题计数、SQLite 完整性、文件时间范围及整体元数据。
+
+验证器逐条比较 IMU、Odom、轮速、定位与元数据的时间和数值。原始雷达共 251,242 个点，角度、距离、强度、相对时间和两种完整纳秒表示均与 protobuf 比较通过。TF 和派生 LaserScan 均完成反序列化。它们的推导行为另由导出单元测试检查。
+
+归档恢复的源文件与原文件字节完全相同，SHA-256 为 `30b14d3615cca400abd2d9fabd17936e7428bb3cc3617ad2c3c6e6f36d571954`。
+
+本机原生 ROS 2 Humble `rosbag2_py.SequentialReader` 也成功读取浏览器生成的全部消息。另用有意打乱时间的输入生成约 42 MiB、两个 SQLite 分卷的 bag。修复前可复现一次倒退，修复后连续读取 40 条消息没有倒退。
+
+验证命令如下。Python protobuf 模块由产品环境提供。
+
+```bash
+/home/marcoxu/workspace/carto/.venv-bags/bin/python3 scripts/verify-bag.py \
+	'/home/marcoxu/Downloads/smart_ros2_all_data (1).zip' \
+	/home/marcoxu/workspace/adb_data/12月/adb_pull_20261207_172939_7351d3/data/record.log/20210101_143454_3463/record_20210101_143454.log \
+	--proto-dir /home/marcoxu/workspace/carto/scripts/sensorlog_proto
+
+source /opt/ros/humble/setup.bash
+/usr/bin/python3 scripts/verify-native-bag.py '/home/marcoxu/Downloads/smart_ros2_all_data (1).zip'
+```
+
+本地证据保存在被 Git 忽略的 `.verification/`。
+
+| 证据 | 文件 |
+| --- | --- |
+| 真实解析结果 | `.verification/parser/real-summary.json` |
+| 浏览器下载的独立核验 | `.verification/export/independent-browser.json` |
+| 原生 ROS 读取浏览器输出 | `.verification/export/native-browser.json` |
+| 原生 ROS 读取两个分卷 | `.verification/export/native-final-multichunk.json` |
+| 正确性独立复核 | `.verification/review/correctness.md` |
+| 注释复核 | `.verification/review/comments.md` |
+
+## 界面检查
+
+正式构建已通过真实文件导入、地图文件夹导入和浏览器导出。示例数据已用于播放、暂停、逐帧、2 倍速选择和末尾循环验证。图表眼睛开关、滚轮缩放和点击跳转均在浏览器操作。缩放不移动时钟，切换 IMU 与 Odom 保持同一时间。
+
+地图在定位前隐藏。定位出现后可切换定位地图、障碍物地图和无。无地图时保留定位轨迹。真实 Lost 状态显示“定位丢失”。深浅色包含画布和图表。无效导入保留上一次成功载入的录制。
+
+浏览器截图保存在 `.verification/screenshots/`。最终截图使用合成示例，便于后续分享。
+
+| 页面 | 截图 |
+| --- | --- |
+| 雷达点云 | `.verification/screenshots/lidar-dark.jpg` |
+| 地图与定位深色 | `.verification/screenshots/map-dark.jpg` |
+| 地图与定位浅色 | `.verification/screenshots/map-light.jpg` |
+| IMU 深色与浅色 | `.verification/screenshots/imu-dark.jpg`、`imu-light.jpg` |
+| Odom | `.verification/screenshots/odom-dark.jpg` |
+| 窄窗口 Odom | `.verification/screenshots/odom-narrow.jpg` |
+| 390 px 地图 | `.verification/screenshots/map-mobile.jpg` |
+
+390、694、805 和 1440 px 宽度已检查。主题更新顺序导致画布沿用旧颜色的问题已在实际截图中复现，改为先应用根主题再绘制画布后复查通过。最终浏览器没有记录到控制台错误或警告。
+
+## 设计与复核
+
+两个独立候选方案比较后，采用 Worker 文件索引和 SQLite3 导出。领域模型决定了一份 Recording、一个播放时钟和单选 MapChoice。准确时间使用 bigint，雷达按偏移读取。决策与原则的对应关系见 [架构说明](ARCHITECTURE.md)。
+
+独立正确性复核发现的异常四元数和异步事件导入问题已修复，原复现脚本复查通过。独立注释复核建议删除的两条叙述性注释已删除。所有代理均继承父级模型配置，没有跨模型复核声明。
+
+## 使用边界
+
+浏览器导出上限为 2 GiB，实际可用容量受浏览器内存限制。更大的录制建议使用本机转换器。未记录的建图或重定位命令需要额外事件索引。网页显示录制的定位结果，不把它当成真实位置。部署与 GitHub 远端配置未进行。
+
+## 2 GiB 上限回归验证
+
+将原 512 MiB 上限提高到 2 GiB 后，重新构建并通过全部 69 个测试。使用“宜家2”的三个完整分段在 Node.js 中调用与网页相同的导出模块。392,170 条源记录生成 668,737 条消息，ZIP 为 1,285,200,342 字节，约 1.20 GiB。
+
+原生 ROS 2 Humble 成功读取全部 42 个 SQLite 分卷，消息数与元数据一致，没有时间倒退。结果在 `.verification/export/ikea2-limit-2gib-native.json`，完整输出在 `.verification/export/ikea2-limit-2gib.zip`。网页最终 ZIP 仍在内存中汇总，浏览器实际可用容量会影响大文件导出。
+
+独立 Python 验证器也反序列化了全部 668,737 条消息，比对 10,903,066 个原始雷达点及各标量数据，并从归档恢复三个源文件，均与原文件完全一致。结果在 `.verification/export/ikea2-limit-2gib-independent.json`。

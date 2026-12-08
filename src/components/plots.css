@@ -1,0 +1,288 @@
+.plot-grid {
+  --plot-x: #32cad8;
+  --plot-y: #b5a4ff;
+  --plot-z: #f0ba58;
+  display: grid;
+  flex: 1 1 0;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.plot-grid[data-plot-theme='light'] {
+  --plot-x: #008fa5;
+  --plot-y: #8a65cc;
+  --plot-z: #ba7b12;
+}
+
+.plot-grid-imu {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.plot-grid-odom {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.plot-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--canvas);
+  color: var(--text);
+}
+
+.plot-toolbar {
+  display: flex;
+  flex: 0 0 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px 0 13px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.plot-heading,
+.plot-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.plot-heading > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.plot-heading strong {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plot-unit {
+  color: var(--muted);
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+}
+
+.plot-derived {
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.plot-tools {
+  flex: none;
+  gap: 3px;
+}
+
+.plot-tools button {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.plot-tools button:hover,
+.plot-tools button:focus-visible {
+  border-color: var(--border);
+  background: var(--canvas);
+  color: var(--text);
+}
+
+.plot-tools button.is-active {
+  color: var(--accent);
+}
+
+.plot-tools button:focus-visible,
+.plot-legend-item:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.plot-body {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.plot-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.plot-legend {
+  position: absolute;
+  top: 13px;
+  right: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: calc(100% - 98px);
+  gap: 1px;
+  padding: 4px 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  transition: background 120ms, border-color 120ms;
+}
+
+.plot-legend:hover,
+.plot-legend:focus-within {
+  border-color: var(--border);
+  background: var(--panel);
+}
+
+.plot-legend-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 2px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--series-color);
+  font: 14px ui-monospace, SFMono-Regular, Menlo, monospace;
+  cursor: pointer;
+}
+
+.plot-legend-item > span:not(.plot-legend-line) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plot-legend-line {
+  flex: 0 0 13px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.plot-legend-item > svg {
+  flex: none;
+  opacity: 0.6;
+}
+
+.plot-legend-item:hover > svg,
+.plot-legend-item:focus-visible > svg {
+  opacity: 1;
+}
+
+.plot-legend-item.is-hidden {
+  opacity: 0.4;
+}
+
+.plot-legend-item.is-hidden .plot-legend-line {
+  background: transparent;
+  border-bottom: 1px dashed currentColor;
+}
+
+.plot-tooltip {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  width: min(350px, calc(100% - 80px));
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--text);
+  pointer-events: none;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--bg) 30%, transparent);
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.plot-tooltip-time {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  color: var(--text);
+}
+
+.plot-tooltip-time > span {
+  color: var(--muted);
+}
+
+.plot-tooltip-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 5px;
+}
+
+.plot-tooltip-row > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plot-tooltip-row strong {
+  flex: none;
+  font-weight: 500;
+}
+
+.plot-tooltip-row small {
+  margin-left: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.plot-empty {
+  position: absolute;
+  top: 56%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 7px 10px;
+  border-radius: 4px;
+  background: var(--canvas);
+  color: var(--muted);
+  font-size: 12px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .plot-grid-odom {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(4, minmax(240px, 1fr));
+    overflow-y: auto;
+  }
+
+  .plot-legend {
+    right: 22px;
+  }
+}
