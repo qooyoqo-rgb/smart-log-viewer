@@ -67,7 +67,8 @@ describe('independent map-folder import', () => {
     expect(result.obstacle?.origin).toEqual([8, -4, -0.25]);
     expect(result.obstacle?.resolution).toBe(0.1);
     expect(result.obstacle?.negate).toBe(false);
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toEqual([expect.stringContaining('建图轨迹未读取')]);
+    expect(result.trajectory).toBeUndefined();
   });
 
   it('honors the YAML-relative path when other images share its basename', async () => {

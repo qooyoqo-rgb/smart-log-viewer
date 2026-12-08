@@ -104,3 +104,31 @@ source /opt/ros/humble/setup.bash
 浏览器已分别导出默认示例和开启两个附加项的示例，独立验证均通过。开启源归档的示例已恢复出完全相同的源文件。新增四种选项组合测试与五个 Worker 生命周期测试，合计 78 项通过。
 
 Worker 错误已在浏览器复现。打开页面后重新构建会删除旧的带哈希 Worker 文件，旧页面再导入时出现“数据 Worker 异常，请重新导入日志”。现改用稳定的 Worker 入口；启动失败会提示刷新，后台故障后所有待处理请求立即失败，重新导入创建新客户端。故障前截图在 `.verification/screenshots/worker-before.jpg`，导出选项截图在 `export-options.jpg`。
+
+最终浏览器实际下载 `/home/marcoxu/Downloads/smart_ros2_all_data (4).zip`，大小为 317,756,928 字节。逐个比对 ZIP 内的所有文件，均与已由 Python 和原生 ROS 校验的 Node 输出完全相同。证据在 `.verification/export/compact-browser-real.json`，实际导出成功截图在 `.verification/screenshots/compact-real-export.jpg`。
+
+同一页面已连续完成示例导入、392,170 条真实记录导入、完整导出，再切换为另一份 9,180 条记录。期间重新构建了不同字节内容的 Worker，页面无需刷新仍能再次创建 Worker。最终无控制台错误或警告。恢复后的截图在 `.verification/screenshots/worker-reimport-after.jpg`。最终构建与 78 个测试日志分别为 `.verification/worker-fix-build.log` 和 `worker-fix-tests.log`。
+
+## app.log 必需导入与建图轨迹（宜家）
+
+传感器录制共 8 个分段、1,434,053 条记录，覆盖日志时钟 2021-01-01 12:39:45.182 至 13:53:31.272。使用同次启动内的重定位与设备 now 时间校准 app.log，识别到 18 个业务事件；范围内的业务事件、录制分段和定位状态合计显示 87 个时间轴标记。
+
+按原始 app.log 的明确命令确认三次建图：
+
+| 地图 | 开始 | 结束 | 本次传感器覆盖 |
+| --- | --- | --- | --- |
+| 1 | 12:35:23.490 | 12:36:04.122 | 不覆盖，发生在先前启动 |
+| 2 | 12:50:14.518 | 12:50:53.672 | 覆盖 |
+| 3 | 13:12:59.963 | 13:36:22.552 | 覆盖 |
+
+建图 2、3 期间，原始 SensorLogEntry 的 localization 记录数都为零。对应里程计分别为 3,915 和 139,784 条，不能把它们当成已录制的建图位姿。网页从匹配的 pbstream 读取真实优化后轨迹：地图 2 有 264 个节点，地图 3 有 10,058 个节点。所有节点的纳秒时间、全局 X/Y 和 yaw 已逐个与独立 Python protobuf 读取结果比较通过，误差小于 1e-9。
+
+浏览器已验证 app.log 单独导入时回放与导出保持禁用；配齐传感器后建立时间轴；不选地图可显示明确标注的里程计参考。选择匹配 pbstream 后改用真实建图轨迹，地图 2 结束后自动切换为 /localization。地图 3 从 40:00 回放到 41:11 时，小车 X/Y 从 (27.602, -14.932) 变化到 (20.952, -5.140)，相机跟随可单独控制。建图、定位轨迹开关分别工作。
+
+独立解析和截图证据位于被 Git 忽略的 `.verification/ikea-events/`。源日志、真实地图和导出数据没有加入公开仓库。
+
+最终正式构建的网页导出完整 8 段录制，下载 ZIP 为 1,165,625,289 字节（约 1.09 GiB），共 1,895,784 条 ROS 消息、45 个 SQLite 分卷。原生 ROS 2 SequentialReader 读取全部消息，分卷元数据一致、时间倒退为零；独立 Python 验证器反序列化全部消息，并逐条比对 441,873 条 IMU、441,829 条 Odom、441,820 条轮速和 19,909 条定位的原始时间与数值。左右 LaserScan 分别为 44,321 与 44,293 条，动态 TF 为 461,738 条，静态 TF 去重后为 1 条。
+
+ZIP 的 events.json 已核对 18 个业务事件及两段精确建图边界；mapping_trajectory.json 已核对地图 2/3 的 264/10,058 个真实节点。标准 ROS 话题未因地图选择、当前播放位置或轨迹开关而裁剪。浏览器未记录错误或警告。
+
+导出顺序读取使用每文件 1 MiB 的可选缓存，单帧读取仍保持原有精确范围；并发读取和逐帧读边界回归通过。最终构建和 90 个测试通过。证据为 `.verification/ikea-events/native-bag.json`、`independent-bag.json`、`download.json`、`export-complete.jpg`，完整 ZIP 为同目录的 `ikea_full_ros2_bag.zip`。

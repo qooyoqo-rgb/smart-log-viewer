@@ -39,3 +39,9 @@ MapChoice is one value, so two map backgrounds cannot overlay. Localization and 
 The default export follows the eight common topics in `convert_sensorlog_to_ros2_bag.py`. Raw per-ray PointCloud2 and source-byte archival are independent options, both initially disabled. Wheel and localization messages use the reference Odometry conventions. Identical static transforms are deduplicated. All selected recording times remain included.
 
 The worker entry filename stays stable across static builds. This prevents a loaded page from requesting a deleted hashed worker entry after rebuilding. A startup message distinguishes module loading from later processing failure. Fatal workers terminate and reject current and future requests. A new import creates a fresh client. Constructor failures pass through the same import cleanup path.
+
+## Required application context and trajectory sources
+
+The UI enables playback and export only after a sensor recording and calibrated app.log are paired. Boot-scoped timestamp anchors calibrate lifecycle commands; localization status updates cannot turn a mapping or idle interval into localization. A phase owns its map ID and session identity.
+
+Mapping paths come from optimized Cartographer PoseGraph nodes in an optional matching pbstream. Without those nodes, mapping intervals use explicitly labelled odometry relative to their own start, with no raster overlay. Localization uses recorded pose samples in localization intervals. Paths do not connect across phase sessions or maps. Robot playback interpolates nearby mapping nodes in the same trajectory; optimized nodes represent the saved graph rather than a reconstruction of historical live map revisions. ZIP sidecars preserve events and real mapping nodes without altering the standard ROS topics.

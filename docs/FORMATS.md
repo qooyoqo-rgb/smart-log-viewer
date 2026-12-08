@@ -14,7 +14,9 @@ IMU、Odom、定位和处理后点云的时间戳使用 Unix 100 ns ticks。原�
 
 录制自带的定位状态变化和分段信息会显示在时间轴上。建图开始、建图结束和重定位命令并不一定存在于传感器日志中。未记录的阶段显示“状态未记录”，不会从传感器空白推断事件。
 
-**导入事件 / app.log** 接受 JSON 数组、含 `events` 数组的对象或逐行 JSONL。`kind` 的取值如下。
+网页必须同时导入传感器录制与同次 `app.log`。按每次程序启动分别用 `relocalization_timestamp` 或 `HandleTimeStamp` 的 `now` 校准文本时钟。识别实际 `SetSlamCommandData mapping_task:START/END/CANCEL, map_id`、加载地图、停止定位和重定位。启动前的事件仅用于确定录制起点状态，时间轴标记只显示覆盖范围内的事件。定位状态不会覆盖建图或已停止阶段。
+
+内部事件 JSON 解码器仍支持数组、含 `events` 数组的对象或逐行 JSONL，以供工具和测试使用。`kind` 的取值如下。
 
 | kind | 含义 |
 | --- | --- |
@@ -36,11 +38,11 @@ IMU、Odom、定位和处理后点云的时间戳使用 Unix 100 ns ticks。原�
 ]
 ```
 
-超出录制范围的事件不会加入时间轴。`app.log` 仅识别明确的 `relocalization_timestamp`，以及能通过同一文件中该时间校准的有限建图文本。需要其他业务事件时使用明确的 JSON 索引。
+没有校准锚点或与录制无时间重叠的 app.log 会明确报错，不会用浏览器时区推断事件。原始绝对时间使用 bigint；日志时钟只影响显示。
 
 ## 地图
 
-ROS 栅格地图支持 YAML 元数据和 P2、P5 PGM 或 PNG。图像行序、原点 yaw、`negate`、`occupied_thresh` 和 `free_thresh` 均参与显示。定位地图和障碍物地图分别保留元数据，同时只显示一个背景。单独的 pbstream 不提供本应用需要的栅格图像。
+ROS 栅格地图支持 YAML 元数据和 P2、P5 PGM 或 PNG。图像行序、原点 yaw、`negate`、`occupied_thresh` 和 `free_thresh` 均参与显示。定位地图和障碍物地图分别保留元数据，同时只显示一个背景。同名 pbstream 可额外提供 PoseGraph 的优化后建图节点轨迹，Universal 100 ns ticks 精确转换为 Unix ns。单独的 pbstream 不提供本应用需要的栅格图像；节点之间仅在同一轨迹和短时间间隔内插值用于小车显示。不同地图或阶段不连接。
 
 ## ROS 2 导出
 
@@ -53,3 +55,5 @@ ROS 栅格地图支持 YAML 元数据和 P2、P5 PGM 或 PNG。图像行序、�
 `/localization` 使用 `nav_msgs/msg/Odometry`，`pose.covariance[0]` 保存定位状态，`[1]` 保存匹配分数，包括原始 NaN。原始 protobuf 字节可通过可选的源归档保留。
 
 开启“包含原始日志归档”后，`/smart/source_chunks` 为 `std_msgs/msg/UInt8MultiArray`。`layout.dim[0].label` 为 `smart-source-v1;source=N;offset=N`。按 source、offset 排序并连接 `data` 即可恢复原文件。开启归档时额外写入 `/smart/session`。包内 `manifest.json` 始终描述转换策略、选项与统计。
+
+导出 ZIP 中的 `events.json` 保存校准元数据、业务事件与阶段；`mapping_trajectory.json` 保存已导入的真实优化节点，明确标注 map 坐标系。里程计参考不会冒充建图位姿写入该附件。标准 ROS 话题的时间、类型和数量不受轨迹开关、播放位置或可选地图影响。

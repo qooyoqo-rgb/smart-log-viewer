@@ -57,7 +57,7 @@ def source_entries(path, entry_type):
             yield entry
 
 
-def expected_messages(sources, entry_type):
+def expected_messages(sources, entry_type, include_raw_point_clouds=True):
     expected = defaultdict(list)
     count = 0
     for source in sources:
@@ -76,7 +76,7 @@ def expected_messages(sources, entry_type):
                 timestamp = int((Decimal.from_float(value.timestamp) * 1_000_000_000).to_integral_value(rounding=ROUND_HALF_UP))
                 for topic in ('/wheel_speeds', '/wheel_motion'):
                     expected[topic].append((timestamp, value))
-            elif kind == 'lidar_scan':
+            elif kind == 'lidar_scan' and include_raw_point_clouds:
                 side = 'right' if 'right' in entry.sensor_id else 'left'
                 expected['/points_' + side].append((value.timestamp_stop_ns, value))
     return {topic: deque(sorted(values, key=lambda item: item[0])) for topic, values in expected.items()}, count
@@ -86,7 +86,10 @@ def verify(args):
     sys.path.insert(0, str(args.proto_dir.resolve()))
     from sensor_log_pb2 import SensorLogEntry
 
-    expected, source_count = expected_messages(args.sources, SensorLogEntry)
+    with zipfile.ZipFile(args.bag) as archive:
+        manifest_name, = [name for name in archive.namelist() if name.endswith('/manifest.json')]
+        export_options = json.loads(archive.read(manifest_name)).get('export_options', {})
+    expected, source_count = expected_messages(args.sources, SensorLogEntry, export_options.get('include_raw_point_clouds', True))
     expected_counts = {topic: len(values) for topic, values in expected.items()}
     recovered = defaultdict(dict)
     counts = Counter()

@@ -3,7 +3,8 @@ import { MessageWriter } from '@foxglove/rosmsg2-serialization';
 import { strToU8, Zip, ZipPassThrough } from 'fflate';
 import initSqlJs, { type Database, type Statement } from 'sql.js';
 import { stringify } from 'yaml';
-import type { BagExportSettings, CloudRecord, ExportResult, JobOptions, LidarRecord, OdomRecord, Pose, Quaternion, Recording, RecordRef, Transform, Vec3 } from '../domain';
+import type { BagExportSettings, CloudRecord, ExportResult, JobOptions, LidarRecord, OdomRecord, Pose, Quaternion, Recording, RecordRef, SessionContext, Transform, Vec3 } from '../domain';
+import { phaseSegments } from './events';
 import { iterateRecords, readDecodedRecord } from './sensor-log';
 import schemas from './ros-schemas.json';
 
@@ -219,7 +220,7 @@ function derivedTfEdges(recording: Recording) {
   return { odom, map: odom && add('map', 'ODOM') };
 }
 
-export async function exportRos2Bag(files: readonly File[], recording: Recording, options: JobOptions & Partial<BagExportSettings> & { wasmBinary?: Uint8Array } = {}): Promise<ExportResult> {
+export async function exportRos2Bag(files: readonly File[], recording: Recording, options: JobOptions & Partial<BagExportSettings> & { wasmBinary?: Uint8Array; session?: SessionContext } = {}): Promise<ExportResult> {
   abort(options);
   const sourceBytes = files.reduce((total, file) => total + file.size, 0);
   if (options.includeSourceArchive && sourceBytes > MAX_BLOB_BYTES) throw new Error('所选源文件已超过 2 GiB 的浏览器归档上限，请关闭原始日志归档或使用本机转换器。未生成不完整数据包。');
@@ -318,7 +319,7 @@ export async function exportRos2Bag(files: readonly File[], recording: Recording
     };
     for (const indexed of order) {
       if (!archived && indexed.timeNs >= archiveTime) await archiveSources();
-      const { record } = await readDecodedRecord(files, indexed.ref, options);
+      const { record } = await readDecodedRecord(files, indexed.ref, { ...options, readAhead: true });
       const timeNs = record.timeNs;
       switch (record.kind) {
         case 'imu': write('/imu', 'sensor_msgs/msg/Imu', timeNs, { header: header(timeNs, 'BASE_LINK'), orientation: quaternion([0, 0, 0, 1]), orientation_covariance: [-1, 0, 0, 0, 0, 0, 0, 0, 0], angular_velocity: vector(record.angularVelocity), angular_velocity_covariance: new Float64Array(9), linear_acceleration: vector(record.linearAcceleration), linear_acceleration_covariance: new Float64Array(9) }); break;
@@ -386,6 +387,7 @@ export async function exportRos2Bag(files: readonly File[], recording: Recording
     const manifestTime = end;
     const manifest = {
       format: 'SMART script-compatible ROS 2 bag', version: 2, ros_distro: 'humble', sensor_schema: 'Cartographer SensorRecorder SensorLogEntry',
+      event_context: options.session ? { source: options.session.appLog.name, events_file: 'events.json', mapping_trajectory_file: options.session.mapping.length ? 'mapping_trajectory.json' : null, note: 'Sidecars retain calibrated lifecycle events and optimized pbstream nodes. Sensor ROS topics are unchanged; odometry fallback is not exported as SLAM mapping pose.' } : null,
       export_options: { include_raw_point_clouds: Boolean(options.includeRawPointClouds), include_source_archive: Boolean(options.includeSourceArchive) },
       sources: files.map((file, ordinal) => ({ ordinal, name: file.name, relative_path: file.webkitRelativePath || file.name, size: file.size })),
       source_archive: { enabled: Boolean(options.includeSourceArchive), topic: '/smart/source_chunks', type: 'std_msgs/msg/UInt8MultiArray', encoding: 'When enabled: original file bytes without a prefix. layout.dim[0].label is smart-source-v1;source=<zero-based ordinal>;offset=<decimal byte offset>. data_offset is zero. Sort chunks by source and offset, then concatenate data.', chunk_bytes: SOURCE_CHUNK_BYTES, timestamp_ns: archiveTime.toString(), timestamp_policy: 'Archive time only. Uses recording start or zero if no measurement exists. Zero sensor times remain zero in typed messages.' },
@@ -399,6 +401,11 @@ export async function exportRos2Bag(files: readonly File[], recording: Recording
     const metadata = { rosbag2_bagfile_information: { version: 5, storage_identifier: 'sqlite3', duration: { nanoseconds: end - start }, starting_time: { nanoseconds_since_epoch: start }, message_count: messageCount, topics_with_message_count: [...topics.values()].map(topic => ({ topic_metadata: { name: topic.name, type: topic.type, serialization_format: 'cdr', offered_qos_profiles: topic.qos }, message_count: topic.count })), compression_format: '', compression_mode: '', relative_file_paths: summaries.map(file => file.path), files: summaries } };
     addFile('metadata.yaml', strToU8(stringify(metadata)));
     addFile('manifest.json', strToU8(json(manifest)));
+    if (options.session) {
+      const events = [...recording.events, ...options.session.appLog.events].sort((a, b) => a.timeNs < b.timeNs ? -1 : a.timeNs > b.timeNs ? 1 : 0);
+      addFile('events.json', strToU8(json({ version: 1, timestamp_unit: 'integer nanoseconds as decimal strings', app_log: options.session.appLog, recording: { startNs: recording.startNs, endNs: recording.endNs }, phases: phaseSegments(recording, events) })));
+      if (options.session.mapping.length) addFile('mapping_trajectory.json', strToU8(json({ frame: 'map', source: 'Cartographer optimized pose-graph nodes, interpolated only for display', trajectories: options.session.mapping })));
+    }
     archive.end();
     abort(options);
     options.onProgress?.({ phase: 'complete', done: messageCount, total: messageCount, detail: 'Complete ROS 2 bag ready' });

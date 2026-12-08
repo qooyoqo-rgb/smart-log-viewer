@@ -1,4 +1,4 @@
-import type { BagExportSettings, ExportResult, Progress, RecordRef, Recording, ScanFrame } from '../domain';
+import type { BagExportSettings, ExportResult, Progress, RecordRef, Recording, ScanFrame, SessionContext } from '../domain';
 
 type Pending = { resolve: (value: unknown) => void; reject: (reason: Error) => void; progress?: (progress: Progress) => void };
 
@@ -50,7 +50,7 @@ export class RecordingClient {
 
   open(files: File[], progress: (progress: Progress) => void) { return this.request<Recording>('open', { files }, progress); }
   scan(ref: RecordRef) { return this.request<ScanFrame>('scan', { ref }); }
-  export(progress: (progress: Progress) => void, settings: BagExportSettings) { return this.request<ExportResult>('export', { settings }, progress); }
+  export(progress: (progress: Progress) => void, settings: BagExportSettings, session?: SessionContext) { return this.request<ExportResult>('export', { settings, session }, progress); }
 
   close() {
     if (this.closed) return;

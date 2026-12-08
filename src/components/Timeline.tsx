@@ -10,13 +10,13 @@ export function Timeline({ recording, seconds, playing, speed, loop, events, isD
   const duration = recording ? secondsBetween(recording.endNs, recording.startNs) : 0;
   const states = useMemo(() => recording ? phaseSegments(recording, events) : [], [recording, events]);
   const percent = (timeNs: bigint) => recording && duration > 0 ? Math.max(0, Math.min(100, secondsBetween(timeNs, recording.startNs) / duration * 100)) : 0;
-  const markers = events.filter(event => event.kind !== 'gap').slice(0, 400);
+  const markers = events.filter(event => event.kind !== 'gap' && recording && event.timeNs >= recording.startNs && event.timeNs <= recording.endNs).slice(0, 400);
   let lastLabel = -20;
   return <footer className="timeline" aria-label="统一播放时间轴">
     <div className="timeline-head"><span className="eyebrow">统一时间轴</span><span>{recording ? `${recording.recordCount.toLocaleString()} 条记录 · ${markers.length} 个事件` : '导入日志后开始回放'}</span><button className="text-button" onClick={onInfo} title="查看数据来源和诊断"><Info size={14} />{recording?.warnings.length ? `${recording.warnings.length} 条提示` : '数据详情'}</button></div>
     <div className="time-axis">
       <div className="time-ruler">{Array.from({ length: 7 }, (_, index) => <span key={index} style={{ left: `${index / 6 * 100}%` }}>{formatTime(duration * index / 6)}</span>)}</div>
-      <div className="phase-track" aria-hidden="true">{states.map((segment, index) => <div key={index} className={`phase phase-${segment.tone}`} style={{ left: `${percent(segment.startNs)}%`, width: `${percent(segment.endNs) - percent(segment.startNs)}%` }} title={segment.label}>{percent(segment.endNs) - percent(segment.startNs) > 9 ? segment.label : ''}</div>)}</div>
+      <div className="phase-track" aria-label="事件阶段">{states.map((segment, index) => <div key={index} className={`phase phase-${segment.tone}`} style={{ left: `${percent(segment.startNs)}%`, width: `${percent(segment.endNs) - percent(segment.startNs)}%` }} title={`${segment.label}${segment.mapId ? ` · 地图 ${segment.mapId}` : ''}`}>{percent(segment.endNs) - percent(segment.startNs) > 9 ? segment.label : ''}</div>)}</div>
       {markers.map((event, index) => {
         const left = percent(event.timeNs);
         const important = ['mapping-start', 'mapping-end', 'relocalization', 'localization-start'].includes(event.kind);

@@ -8,8 +8,9 @@ export function formatTime(seconds: number, milliseconds = false): string {
   return `${String(minutes).padStart(2, '0')}:${String(wholeSeconds).padStart(2, '0')}${milliseconds ? `.${String(Math.floor((safe % 1) * 1000)).padStart(3, '0')}` : ''}`;
 }
 
-export function formatTimestamp(timeNs: bigint): string {
+export function formatTimestamp(timeNs: bigint, logOffsetNs?: bigint): string {
   if (timeNs <= 0n) return '未记录时间';
+  if (logOffsetNs !== undefined) return `${new Date(Number((timeNs - logOffsetNs) / 1_000_000n)).toISOString().replace('T', ' ').replace('Z', '')} 日志时钟`;
   const date = new Date(Number(timeNs / 1_000_000n));
   return `${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(date)}.${String(timeNs % 1_000_000_000n / 1_000_000n).padStart(3, '0')} UTC+8`;
 }

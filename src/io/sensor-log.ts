@@ -14,6 +14,7 @@ const MAGIC = 0x7b1d1f7b5bf501dbn;
 const CHUNK_BYTES = 1024 * 1024;
 const MAX_RECORD_BYTES = 64 * 1024 * 1024;
 const validatedFileHeaders = new WeakSet<File>();
+const randomReaders = new WeakMap<File, FileReader>();
 const recordName = /^record_(\d{8}_\d{6})(?:_(\d+))?\.log$/;
 const segmentName = /^segment_(\d+)\.(?:sensorlog|log)$/;
 const payloadNames = ['imu', 'odometry', 'timed_point_cloud', 'localization', 'static_transforms', 'lidar_scan', 'wheel_motion'] as const;
@@ -163,9 +164,11 @@ class FileReader {
   async read(offset: number, length: number): Promise<Uint8Array> {
     this.signal?.throwIfAborted();
     if (offset < this.start || offset + length > this.start + this.bytes.length) {
-      this.start = offset;
-      this.bytes = new Uint8Array(await this.file.slice(offset, Math.min(this.file.size, offset + Math.max(CHUNK_BYTES, length))).arrayBuffer());
+      const bytes = new Uint8Array(await this.file.slice(offset, Math.min(this.file.size, offset + Math.max(CHUNK_BYTES, length))).arrayBuffer());
       this.signal?.throwIfAborted();
+      this.start = offset;
+      this.bytes = bytes;
+      return bytes.subarray(0, length);
     }
     return this.bytes.subarray(offset - this.start, offset - this.start + length);
   }
@@ -353,7 +356,7 @@ function scanFrame(record: LidarRecord | CloudRecord): ScanFrame {
   return { timeNs: record.timeNs, frameId: record.frameId, sensorId: record.sensorId, points, relativeTimes, intensities: record.intensities };
 }
 
-export async function readDecodedRecord(files: readonly File[], ref: RecordRef, options: JobOptions = {}): Promise<DecodedRecord> {
+export async function readDecodedRecord(files: readonly File[], ref: RecordRef, options: JobOptions & { readAhead?: boolean } = {}): Promise<DecodedRecord> {
   options.signal?.throwIfAborted();
   const file = files[ref.fileIndex];
   if (!file || !Number.isSafeInteger(ref.fileIndex) || ref.fileIndex < 0 || !Number.isSafeInteger(ref.offset) || !Number.isSafeInteger(ref.length) || !Number.isSafeInteger(ref.ordinal) || ref.ordinal < 0 || ref.offset < 8 || ref.length < 26 || ref.length > MAX_RECORD_BYTES + 8 || !Number.isSafeInteger(ref.offset + ref.length) || ref.offset + ref.length > file.size) throw new Error('Invalid source record reference.');
@@ -363,7 +366,9 @@ export async function readDecodedRecord(files: readonly File[], ref: RecordRef, 
     if (header.length !== 8 || uint64(header) !== MAGIC) throw new Error(`${pathOf(file)}: bad ProtoStream magic.`);
     validatedFileHeaders.add(file);
   }
-  const bytes = new Uint8Array(await file.slice(ref.offset, ref.offset + ref.length).arrayBuffer());
+  let reader = randomReaders.get(file);
+  if (!reader) { reader = new FileReader(file); randomReaders.set(file, reader); }
+  const bytes = options.readAhead && ref.length <= CHUNK_BYTES ? await reader.read(ref.offset, ref.length) : new Uint8Array(await file.slice(ref.offset, ref.offset + ref.length).arrayBuffer());
   options.signal?.throwIfAborted();
   if (bytes.length !== ref.length || uint64(bytes.subarray(0, 8)) !== BigInt(ref.length - 8)) throw new Error('Source record reference does not match the record header.');
   try {

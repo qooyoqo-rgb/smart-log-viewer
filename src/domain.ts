@@ -21,8 +21,13 @@ export type SensorRecord = ImuRecord | OdomRecord | LocalizationRecord | LidarRe
 export type DecodedRecord = { record: SensorRecord; ref: RecordRef; raw: Uint8Array };
 export type ScanIndex = { timeNs: bigint; ref: RecordRef; sensorId: string; frameId: string; pointCount: number };
 export type ScanFrame = { timeNs: bigint; frameId: string; sensorId: string; points: Float32Array; relativeTimes: Float64Array; intensities: Float64Array };
-export type TimelineEventKind = 'mapping-start' | 'mapping-end' | 'relocalization' | 'localization-start' | 'localization-stop' | 'localization-status' | 'gap' | 'segment';
-export type TimelineEvent = { timeNs: bigint; kind: TimelineEventKind; label: string; source: string; detail?: string; status?: number };
+export type TimelineEventKind = 'mapping-start' | 'mapping-end' | 'relocalization' | 'localization-start' | 'localization-stop' | 'localization-status' | 'gap' | 'segment' | 'session-start';
+export type TimelineEvent = { timeNs: bigint; kind: TimelineEventKind; label: string; source: string; detail?: string; status?: number; mapId?: string };
+export type AppLog = { name: string; events: TimelineEvent[]; startNs: bigint; endNs: bigint; offsetsNs: bigint[] };
+export type TimelinePhase = { startNs: bigint; endNs: bigint; mode: 'mapping' | 'localization' | 'idle' | 'relocating' | 'unknown'; label: string; tone: string; mapId?: string; session: string };
+export type TrajectoryPoint = { timeNs: bigint; pose: Pose; trajectoryId: number };
+export type MappingTrajectory = { mapId: string; source: string; points: TrajectoryPoint[] };
+export type SessionContext = { appLog: AppLog; mapping: MappingTrajectory[] };
 export type SourceFile = { name: string; size: number; relativePath: string };
 export type Recording = {
   files: SourceFile[]; startNs: bigint; endNs: bigint; recordCount: number;
@@ -43,7 +48,7 @@ export type RasterMap = {
   width: number; height: number; pixels: Uint8Array; resolution: number;
   origin: Vec3; negate: boolean; occupiedThreshold: number; freeThreshold: number;
 };
-export type MapPackage = { name: string; localization: RasterMap | null; obstacle: RasterMap | null; warnings: string[] };
+export type MapPackage = { name: string; localization: RasterMap | null; obstacle: RasterMap | null; warnings: string[]; trajectory?: MappingTrajectory };
 export type ExportResult = { blob: Blob; filename: string; messageCount: number; sourceBytes: number; warnings: string[] };
 export type BagExportSettings = { includeRawPointClouds: boolean; includeSourceArchive: boolean };
 export type Theme = 'dark' | 'light';

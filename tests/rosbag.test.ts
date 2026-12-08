@@ -93,6 +93,22 @@ type Cloud = { header: Header; width: number; fields: { name: string; offset: nu
 type SourceChunk = { layout: { dim: { label: string; size: number; stride: number }[]; data_offset: number }; data: Uint8Array };
 
 describe('complete ROS 2 bag artifact', () => {
+  it('retains calibrated events and mapping nodes as sidecars without changing sensor messages', async () => {
+    const file = framed([{ sensor_id: 'imu', imu: { timestamp: ticks(start) } }]);
+    const recording = await indexRecording([file]);
+    const result = await exportRos2Bag([file], recording, { wasmBinary, session: {
+      appLog: { name: 'app.log', startNs: start, endNs: start, offsetsNs: [0n], events: [{ timeNs: start, kind: 'mapping-start', mapId: '3', label: '开始建图', source: 'app.log:12' }] },
+      mapping: [{ mapId: '3', source: '3.pbstream', points: [{ timeNs: start, trajectoryId: 0, pose: { position: [1, 2, 0], orientation: [0, 0, 0, 1] } }] }],
+    } });
+    const { rows } = await openBag(result);
+    expect(rows.map(row => row.topic)).toEqual(['/imu']);
+    const archive = unzipSync(new Uint8Array(await result.blob.arrayBuffer()));
+    const events = JSON.parse(new TextDecoder().decode(archive['smart_ros2_bag/events.json']));
+    const mapping = JSON.parse(new TextDecoder().decode(archive['smart_ros2_bag/mapping_trajectory.json']));
+    expect(events.app_log.events[0].timeNs).toBe(start.toString());
+    expect(events.phases[0].mapId).toBe('3');
+    expect(mapping.trajectories[0].points[0].timeNs).toBe(start.toString());
+  });
   it.each([[false, false], [true, false], [false, true], [true, true]])('exports script-compatible topics with raw=%s archive=%s', async (includeRawPointClouds, includeSourceArchive) => {
     const transform = { sensor_id: 'static_transforms', static_transforms: { timestamp_ns: start.toString(), transforms: [{ parent_frame_id: 'BASE_LINK', child_frame_id: 'LEFT_LIDAR', transform: rigidPose() }] } };
     const file = framed([

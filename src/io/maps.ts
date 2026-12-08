@@ -226,6 +226,11 @@ export async function readMapFolder(files: readonly File[]): Promise<MapPackage>
   }
   if (!result.localization) result.warnings.push('This folder contains only the obstacle map.');
   if (!result.obstacle) result.warnings.push('This folder contains only the localization map.');
+  const trajectoryFile = entries.find(entry => entry.file.name === `${result.name}.pbstream`);
+  if (trajectoryFile) {
+    try { result.trajectory = await (await import('./pbstream')).readMappingTrajectory(trajectoryFile.file); }
+    catch (error) { result.warnings.push(`建图轨迹未读取：${error instanceof Error ? error.message : String(error)}`); }
+  }
   return result;
 }
 

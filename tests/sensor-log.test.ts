@@ -57,6 +57,24 @@ describe('recording input selection', () => {
 });
 
 describe('exact normalized records', () => {
+  it('reuses bounded blocks for bulk export reads while preserving every payload', async () => {
+    const source = file(Array.from({ length: 128 }, () => framed(imu())));
+    const records = await collect([source]);
+    let reads = 0;
+    const slice = source.slice.bind(source);
+    source.slice = (...args) => { reads++; return slice(...args); };
+    for (const original of records) expect((await readDecodedRecord([source], original.ref, { readAhead: true })).raw).toEqual(original.raw);
+    expect(reads).toBeLessThan(10);
+  });
+  it('keeps concurrent random reads correct when different cache fills finish out of order', async () => {
+    let seed = 1;
+    const noise = Uint8Array.from({ length: 700_000 }, () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed >>> 24; });
+    const payload = concat(imu(), protobuf.Writer.create().uint32(777 << 3 | 2).bytes(noise).finish());
+    const source = file([framed(payload), framed(imu()), framed(payload)]);
+    const records = await collect([source]);
+    const decoded = await Promise.all([records[2], records[0], records[1]].map(item => readDecodedRecord([source], item.ref, { readAhead: true })));
+    expect(decoded.map(item => item.raw)).toEqual([records[2].raw, records[0].raw, records[1].raw]);
+  });
   it('preserves 64-bit ticks, generations, unknown fields, and original source references', async () => {
     const unknown = protobuf.Writer.create().uint32(777 << 3 | 2).string('future payload').finish();
     const bytes = concat(imu(), unknown);

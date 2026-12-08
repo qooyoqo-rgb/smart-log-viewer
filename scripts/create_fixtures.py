@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import argparse
 import gzip
 import json
@@ -152,6 +153,17 @@ def main():
         (34, 'localization-start', '定位中'),
     ]]
     (root / 'events.json').write_text(json.dumps({'basis': 'relative_seconds', 'events': events}, ensure_ascii=False, indent=2) + '\n')
+    clock = datetime.fromtimestamp(start_ns / 1e9, timezone.utc)
+    lifecycle = [(0, 'Application Start config_dir=config/'),
+                 (0.01, 'auto location: stopped, localization switch set false'),
+                 (8, 'CSlamLogic SetSlamCommandData mapping_task:START, map_id:warehouse------'),
+                 (28, 'CSlamLogic SetSlamCommandData mapping_task:END, map_id:warehouse------'),
+                 (31, 'auto location: load map warehouse, attempt=1'),
+                 (32, f'Relocalization initial pose: relocalization_timestamp={start_ns // 1000000000 + 32}.000'),
+                 (90, 'End of synthetic recording')]
+    (root / 'app.log').write_text(''.join(
+        f'[{(clock + timedelta(seconds=t)).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]}] [LOGIC] [info] [demo.cpp:1] {message}\n'
+        for t, message in lifecycle))
     print(f'Created synthetic demo with {len(records)} records in {root}')
 
 

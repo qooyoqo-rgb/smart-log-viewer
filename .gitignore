@@ -4,3 +4,5 @@ dist/
 .verification/
 *.tsbuildinfo
 *.local
+__pycache__/
+*.py[cod]

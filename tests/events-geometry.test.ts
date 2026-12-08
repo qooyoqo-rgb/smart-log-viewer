@@ -3,12 +3,16 @@ import type { Recording } from '../src/domain';
 import { readTimelineEvents, phaseSegments } from '../src/io/events';
 import { DEFAULT_ROBOT_CONFIG } from '../src/io/maps';
 import { findTransform, transformPoint, yawOf } from '../src/lib/geometry';
-import { sampleAt, secondsBetween } from '../src/lib/time';
+import { formatTimestamp, sampleAt, secondsBetween } from '../src/lib/time';
 
 const startNs = 1_796_693_400_000_000_000n;
 const recording: Recording = { files: [], startNs, endNs: startNs + 90_000_000_000n, recordCount: 0, counts: {}, warnings: [], imu: [], odom: [], localization: [], wheel: [], staticTransforms: [], scans: { left: [], right: [] }, events: [] };
 
 describe('shared exact time and sensor geometry', () => {
+  it('shows the calibrated app.log clock without changing the sensor timestamp', () => {
+    expect(formatTimestamp(1609505414518000000n, 0n)).toBe('2021-01-01 12:50:14.518 日志时钟');
+    expect(formatTimestamp(1609505414518000000n, -8n * 3600_000000000n)).toBe('2021-01-01 20:50:14.518 日志时钟');
+  });
   it('keeps hundred-nanosecond changes and never selects a future frame', () => {
     const samples = [{ timeNs: startNs }, { timeNs: startNs + 100n }];
     expect(secondsBetween(samples[1].timeNs, startNs)).toBe(1e-7);
