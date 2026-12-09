@@ -154,7 +154,7 @@ def main():
     ]]
     (root / 'events.json').write_text(json.dumps({'basis': 'relative_seconds', 'events': events}, ensure_ascii=False, indent=2) + '\n')
     clock = datetime.fromtimestamp(start_ns / 1e9, timezone.utc)
-    lifecycle = [(0, 'Application Start config_dir=config/'),
+    lifecycle = [(0, 'Application Start config_dir=config/, data_dir=data/'),
                  (0.01, 'auto location: stopped, localization switch set false'),
                  (8, 'CSlamLogic SetSlamCommandData mapping_task:START, map_id:warehouse------'),
                  (28, 'CSlamLogic SetSlamCommandData mapping_task:END, map_id:warehouse------'),
@@ -164,6 +164,16 @@ def main():
     (root / 'app.log').write_text(''.join(
         f'[{(clock + timedelta(seconds=t)).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]}] [LOGIC] [info] [demo.cpp:1] {message}\n'
         for t, message in lifecycle))
+    with (root / 'cpu_demo.csv').open('w') as output:
+        output.write('# proc=wheelchair_application, interval_s=0.5, ncpu=4, host=synthetic-demo\n')
+        output.write('epoch_s,iso8601,pid,process_cpu_pct,process_mem_pct,rss_kb,vsz_kb,threads,system_cpu_pct\n')
+        for step in range(181):
+            t = step / 2
+            process = 120 + 40 * math.sin(t / 9) + 170 * math.exp(-((t - 48) / 3) ** 2)
+            system = (process + 35 + 10 * math.sin(t / 7)) / 4
+            rss = (64 + 2.5 * t) * 1024
+            stamp = f'{start_ns // 1000000000 + step // 2}.{5 if step % 2 else 0}'
+            output.write(f'{stamp},{(clock + timedelta(seconds=t)).isoformat()},1234,{process:.3f},{rss / 1024 / 4096 * 100:.3f},{rss:.0f},{(2000 + t) * 1024:.0f},40,{system:.3f}\n')
     print(f'Created synthetic demo with {len(records)} records in {root}')
 
 

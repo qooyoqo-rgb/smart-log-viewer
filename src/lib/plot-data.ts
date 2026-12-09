@@ -19,6 +19,7 @@ export type PlotData = {
   readonly derived: boolean;
   readonly times: ScalarArray;
   readonly series: readonly PlotSeries[];
+  readonly yRange?: readonly [number, number];
 };
 type SeriesDefinition<T> = Omit<PlotSeries, 'values'> & { readonly read: (record: T) => number };
 type PlotDefinition<T> = {

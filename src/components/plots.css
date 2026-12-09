@@ -23,10 +23,27 @@
   grid-template-rows: repeat(2, minmax(0, 1fr));
 }
 
-.plot-grid-odom {
+.plot-grid-odom, .plot-grid-cpu {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: repeat(2, minmax(0, 1fr));
 }
+
+.resource-view { display: flex; flex-direction: column; gap: 10px; width: 100%; min-height: 0; }
+.resource-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 24px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--muted); font-size: 14px; }
+.resource-summary > span:first-child { display: flex; flex-direction: column; gap: 4px; }
+.resource-summary strong, .resource-summary b { color: var(--text); font-weight: 500; }
+.resource-summary small { font-size: 12px; }
+.resource-summary b { margin-left: 8px; font-family: ui-monospace, monospace; }
+.resource-empty { margin: auto; text-align: center; color: var(--muted); }
+.resource-empty h2 { color: var(--text); font-size: 18px; font-weight: 500; }
+.resource-empty p { font-size: 14px; }
+.confidence-plot { display: flex; width: 100%; min-height: 160px; pointer-events: auto; }
+.confidence-plot > .plot-card { flex: 1; }
+.plot-compact .plot-toolbar { flex-basis: 34px; padding-left: 10px; }
+.plot-compact .plot-legend { display: none; }
+.plot-compact .plot-heading > svg { display: none; }
+.plot-compact .plot-tooltip { width: min(290px, calc(100% - 60px)); }
+.plot-compact .plot-tooltip-time > span { display: none; }
 
 .plot-card {
   display: flex;

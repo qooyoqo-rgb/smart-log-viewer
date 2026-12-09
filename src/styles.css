@@ -128,7 +128,7 @@ select option { background: var(--panel); color: var(--text); }
 .map-select { display: flex; align-items: center; gap: 5px; margin-left: 4px; padding-left: 11px; border-left: 1px solid var(--border); }
 .map-select > svg { color: var(--muted); }
 .map-select select { height: 31px; font-size: 12px; min-width: 115px; }
-.spatial-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--canvas); }
+.spatial-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--canvas); container-type: size; }
 .spatial-canvas > canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 .spatial-canvas > canvas:active { cursor: grabbing; }
 .floating-layer { position: absolute; top: 16px; left: 16px; min-width: 190px; padding: 5px; border: 1px solid var(--border); border-radius: 6px; background: color-mix(in srgb, var(--panel) 94%, transparent); }
@@ -138,9 +138,20 @@ select option { background: var(--panel); color: var(--text); }
 .floating-layer > button.is-muted { opacity: .45; }
 .pose-inspector { position: absolute; top: 16px; right: 16px; width: 215px; padding: 13px; border: 1px solid var(--border); background: color-mix(in srgb, var(--panel) 95%, transparent); border-radius: 6px; }
 .pose-inspector h3 { font-size: 14px; margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
-.pose-inspector > div { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--border); padding: 9px 0 2px; margin-top: 5px; font-size: 12px; }
-.pose-inspector > div > span { color: var(--muted); }
+.pose-fields > div { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--border); padding: 9px 0 2px; margin-top: 5px; font-size: 12px; min-width: 0; }
+.pose-fields > div > span { color: var(--muted); }
 .pose-inspector code { font-size: 12px; }
+.map-inspection { position: absolute; top: 16px; right: 16px; bottom: 42px; width: clamp(320px, 28vw, 450px); display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+.map-inspection .pose-inspector { position: static; align-self: flex-end; flex: none; pointer-events: auto; }
+@container (max-height: 490px) {
+  .map-inspection { top: 8px; bottom: 34px; gap: 8px; }
+  .map-inspection.has-confidence .pose-inspector { width: 100%; padding: 8px 10px; }
+  .map-inspection.has-confidence .pose-inspector h3 { margin-bottom: 3px; }
+  .map-inspection.has-confidence .pose-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 10px; }
+  .map-inspection.has-confidence .pose-fields > div { flex-direction: column; gap: 3px; padding-top: 4px; margin-top: 3px; }
+  .map-inspection.has-confidence .pose-fields code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .map-inspection .confidence-plot { min-height: 120px; }
+}
 .status-badge { font-size: 10px; font-weight: 400; padding: 3px 5px; border-radius: 3px; color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .status-2 { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
 .status-1 { color: #ce9d46; }

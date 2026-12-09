@@ -65,3 +65,9 @@ ROS 栅格地图支持 YAML 元数据和 P2、P5 PGM 或 PNG。图像行序、�
 地图按 YAML 文件名去除扩展名及 `_freedom` 后分组，并保留 YAML 图像引用的路径解析规则。每套地图仅读取同目录、同名 pbstream。app.log 的 mapping START/END 和 load map 事件提供 mapId；地图名称必须唯一，不猜测、不使用 default_map.json 替代历史事件。
 
 建图回放阶段显示同名最终地图，叠加同名 pbstream 中截至当前时刻的优化节点轨迹，不模拟栅格地图的逐步生成。缺少真实建图轨迹时保留相对里程计参考，不与地图混用坐标。定位底图在有效定位阶段显示；未定位、重定位等待、定位丢失和过期定位位姿都隐藏底图。重定位失败事件结束当前定位尝试。独立轨迹开关继续控制建图和定位轨迹。
+
+## CPU / 内存 CSV 与地图诊断
+
+自动读取 cpu_*.csv。头注释 `ncpu=N` 指定核心数（缺省 4）；列为 epoch_s、iso8601、pid、process_cpu_pct、process_mem_pct、rss_kb、vsz_kb、threads、system_cpu_pct。epoch_s 用十进制精确转换纳秒，与传感器时间比较，不额外叠加 app.log 文本时区偏移；保留同一整秒内的重复采样。process_cpu_pct 原值表示单核满载 100%，system_cpu_pct 乘以 N，纵轴显示 0–N×100%。RSS/VSZ 按 1024 换算 MiB；缺失内存字段保持不可用。进程切换、源文件切换及超过 2 秒的采样间隔断线。
+
+地图雷达按扫描帧时间获取当前阶段的轨迹位姿，应用 sensor→BASE_LINK→map 变换；未来帧、超过 1 秒的旧帧、跨会话与跨地图帧不投影。置信度图直接读取 localization.scan_match_score，保留有限原值和缺失间隔。CPU CSV 用于网页诊断，标准 ROS 2 导出话题保持原有兼容格式。

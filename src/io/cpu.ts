@@ -1,0 +1,59 @@
+import type { CpuLog, CpuSample, Recording } from '../domain';
+
+function epochNs(value: string): bigint | null {
+  if (!/^\d+(?:\.\d+)?$/.test(value)) return null;
+  const [whole, fraction = ''] = value.split('.');
+  return BigInt(whole) * 1_000_000_000n + BigInt((fraction + '000000000').slice(0, 9));
+}
+
+export async function readCpuFiles(files: readonly File[], recording: Pick<Recording, 'startNs' | 'endNs'>): Promise<CpuLog> {
+  const result: CpuLog = { samples: [], sources: [], cores: 4, warnings: [] };
+  for (const file of files) {
+    const source = file.webkitRelativePath || file.name;
+    let headers: string[] = [], cores = 4, invalid = 0;
+    const samples: CpuSample[] = [];
+    const process = (line: string) => {
+      const text = line.trim().replace(/^\uFEFF/, '');
+      if (!text) return;
+      if (text.startsWith('#')) {
+        const count = /\bncpu=(\d+)/.exec(text);
+        if (count && Number(count[1]) > 0 && Number(count[1]) <= 1024) cores = Number(count[1]);
+        return;
+      }
+      if (!headers.length) { headers = text.split(',').map(value => value.trim()); return; }
+      const columns = text.split(',');
+      const read = (name: string) => columns[headers.indexOf(name)]?.trim() ?? '';
+      const number = (name: string) => read(name) === '' ? NaN : Number(read(name));
+      const timeNs = epochNs(read('epoch_s'));
+      if (timeNs === null) { invalid++; return; }
+      if (timeNs < recording.startNs || timeNs > recording.endNs) return;
+      samples.push({ timeNs, source, cores, pid: number('pid'), processCpu: number('process_cpu_pct'),
+        systemCpu: number('system_cpu_pct') * cores, memoryPercent: number('process_mem_pct'),
+        rssMiB: number('rss_kb') / 1024, virtualMiB: number('vsz_kb') / 1024 });
+    };
+    let tail = '';
+    const reader = file.stream().pipeThrough(new TextDecoderStream()).getReader();
+    try {
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        const lines = (tail + part.value).split('\n'); tail = lines.pop()!;
+        for (const line of lines) process(line);
+      }
+      if (tail) process(tail);
+    } finally { reader.releaseLock(); }
+    if (!headers.includes('epoch_s') || !headers.includes('process_cpu_pct')) {
+      result.warnings.push(`${source}：缺少 epoch_s 或 process_cpu_pct，未加载。`);
+      continue;
+    }
+    if (samples.length) {
+      result.sources.push(source);
+      result.cores = result.sources.length === 1 ? cores : Math.max(result.cores, cores);
+      for (const sample of samples) result.samples.push(sample);
+    }
+    if (invalid) result.warnings.push(`${source}：忽略 ${invalid} 行无效 CPU 时间戳。`);
+  }
+  // epoch_s is the device's Unix clock, like sensor timestamps. app.log's text-clock offset does not apply.
+  result.samples.sort((a, b) => a.timeNs < b.timeNs ? -1 : a.timeNs > b.timeNs ? 1 : 0);
+  return result;
+}

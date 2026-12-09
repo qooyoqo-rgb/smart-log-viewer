@@ -18,9 +18,9 @@ type PlotGridProps = {
   follow: boolean;
   onFollowChange: (value: boolean) => void;
 };
-type ChartProps = Omit<PlotGridProps, 'recording' | 'page'> & { plot: PlotData; duration: number };
+type ChartProps = Omit<PlotGridProps, 'recording' | 'page'> & { plot: PlotData; duration: number; compact?: boolean };
 type Hover = { seconds: number; x: number; y: number };
-const INSET = { left: 68, right: 20, top: 18, bottom: 35 };
+const DEFAULT_INSET = { left: 68, right: 20, top: 18, bottom: 35 };
 
 function scalarLabel(value: number): string {
   if (!Number.isFinite(value)) return '不可用';
@@ -30,7 +30,13 @@ function scalarLabel(value: number): string {
     : String(Number(value.toFixed(4)));
 }
 
-function PlotChart({ plot, duration, currentSeconds, window, onWindowChange, onSeek, theme, follow, onFollowChange }: ChartProps) {
+function axisLabel(value: number): string {
+  const absolute = Math.abs(value);
+  return absolute >= 1000 && absolute < 1e6 ? String(Math.round(value)) : absolute >= 10 && absolute < 1000 ? String(Number(value.toFixed(2))) : scalarLabel(value);
+}
+
+export function PlotChart({ plot, duration, currentSeconds, window, onWindowChange, onSeek, theme, follow, onFollowChange, compact = false }: ChartProps) {
+  const INSET = compact ? { left: 48, right: 12, top: 12, bottom: 28 } : DEFAULT_INSET;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0, dpr: 1 });
@@ -110,6 +116,7 @@ function PlotChart({ plot, duration, currentSeconds, window, onWindowChange, onS
     const padding = max === min ? Math.max(Math.abs(min) * 0.08, 0.1) : (max - min) * 0.12;
     min -= padding;
     max += padding;
+    if (plot.yRange) [min, max] = plot.yRange;
     const xFor = (seconds: number) => INSET.left + (seconds - window[0]) / span * graphWidth;
     const yFor = (value: number) => INSET.top + (max - value) / (max - min) * graphHeight;
     context.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -125,7 +132,7 @@ function PlotChart({ plot, duration, currentSeconds, window, onWindowChange, onS
       context.fillStyle = muted;
       context.textAlign = 'right';
       context.textBaseline = 'middle';
-      context.fillText(scalarLabel(max - fraction * (max - min)), INSET.left - 9, y);
+      context.fillText(axisLabel(max - fraction * (max - min)), INSET.left - 9, y);
     }
     const labelWidth = Math.max(...[window[0], window[1]].map(time => context.measureText(formatTime(time, span < 20)).width));
     const timeIntervals = Math.max(1, Math.min(4, Math.floor(graphWidth / (labelWidth * 1.5 + 16))));
@@ -212,7 +219,7 @@ function PlotChart({ plot, duration, currentSeconds, window, onWindowChange, onS
     return { x, y, seconds: window[0] + (x - INSET.left) / graphWidth * span };
   };
 
-  return <section className="plot-card" aria-label={`${plot.title}图表`}>
+  return <section className={`plot-card${compact ? ' plot-compact' : ''}`} aria-label={`${plot.title}图表`}>
     <header className="plot-toolbar">
       <span className="plot-heading"><Activity size={16} aria-hidden="true" /><strong title={plot.title}>{plot.title}</strong><span className="plot-unit">{plot.unit}</span>{plot.derived && <span className="plot-derived" title="由记录的姿态四元数计算">四元数派生</span>}</span>
       <span className="plot-tools">

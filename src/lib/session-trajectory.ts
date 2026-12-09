@@ -1,6 +1,7 @@
 import type { LocalizationRecord, MappingTrajectory, Pose, Recording, TimelinePhase, TrajectoryPoint } from '../domain';
 import { sampleAt, secondsBetween } from './time';
 import { yawOf } from './geometry';
+import { phaseAt } from '../io/events';
 
 export type TrajectoryPath = { kind: 'mapping' | 'localization'; mapId?: string; session: string; source: string; reference: boolean; points: TrajectoryPoint[] };
 
@@ -61,4 +62,13 @@ export function currentLocalization(recording: Recording, phase: TimelinePhase |
   if (!phase || (phase.mode !== 'localization' && phase.mode !== 'relocating')) return null;
   const current = sampleAt(recording.localization, timeNs);
   return current && current.timeNs >= phase.startNs && current.status !== -1 && secondsBetween(timeNs, current.timeNs) <= 1 ? current : null;
+}
+
+export function scanMapPose(phases: readonly TimelinePhase[], paths: readonly TrajectoryPath[], frameTimeNs: bigint, cursorNs: bigint): Pose | null {
+  if (frameTimeNs > cursorNs || secondsBetween(cursorNs, frameTimeNs) > 1) return null;
+  const currentPhase = phaseAt(phases, cursorNs), framePhase = phaseAt(phases, frameTimeNs);
+  if (!currentPhase || !framePhase || currentPhase.session !== framePhase.session || currentPhase.mapId !== framePhase.mapId) return null;
+  if (!['mapping', 'localization', 'relocating'].includes(framePhase.mode)) return null;
+  const kind = framePhase.mode === 'mapping' ? 'mapping' : 'localization';
+  return trajectoryPose(paths.find(path => path.session === framePhase.session && path.kind === kind), frameTimeNs)?.pose ?? null;
 }

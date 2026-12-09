@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowDownToLine, CarFront, Check, ChevronDown, CircleHelp, FileText, Folder, FolderOpen, Layers2, LoaderCircle, Map as MapIcon, Moon, Settings2, Sun, Upload, X, Radar, ShieldCheck } from 'lucide-react';
-import type { AppLog, BagExportSettings, MapChoice, MapPackage, MappingTrajectory, Page, Progress, Recording, RobotConfig, ScanFrame, Theme } from './domain';
+import { Activity, Cpu, ArrowDownToLine, CarFront, Check, ChevronDown, CircleHelp, FileText, Folder, FolderOpen, Layers2, LoaderCircle, Map as MapIcon, Moon, Settings2, Sun, Upload, X, Radar, ShieldCheck } from 'lucide-react';
+import type { CpuLog, AppLog, BagExportSettings, MapChoice, MapPackage, MappingTrajectory, Page, Progress, Recording, RobotConfig, ScanFrame, Theme } from './domain';
 import { RecordingClient } from './lib/worker-client';
 import { atSeconds, formatBytes, formatTime, formatTimestamp, sampleAt, secondsBetween } from './lib/time';
 import { DEFAULT_ROBOT_CONFIG, parseRobotConfig, readMapFolder, readMapCollection } from './io/maps';
 import { phaseAt, phaseSegments, readAppLog } from './io/events';
+import { readCpuFiles } from './io/cpu';
+import { ResourceView } from './components/ResourceView';
 import { classifyDataFiles } from './io/data-folder';
 import { mapForPhase } from './lib/session-map';
 import { SpatialView } from './components/SpatialView';
 import { Timeline } from './components/Timeline';
 import { PlotGrid } from './components/Plots';
 
-const tabs: { key: Page; label: string; icon: typeof Radar }[] = [{ key: 'lidar', label: '雷达点云', icon: Radar }, { key: 'map', label: '地图与定位', icon: MapIcon }, { key: 'imu', label: 'IMU', icon: Activity }, { key: 'odom', label: 'Odom', icon: CarFront }];
+const tabs: { key: Page; label: string; icon: typeof Radar }[] = [{ key: 'lidar', label: '雷达点云', icon: Radar }, { key: 'map', label: '地图与定位', icon: MapIcon }, { key: 'imu', label: 'IMU', icon: Activity }, { key: 'odom', label: 'Odom', icon: CarFront }, { key: 'cpu', label: 'CPU / 内存', icon: Cpu }];
 
 function initialTheme(): Theme {
   try { return localStorage.getItem('smart-log-theme') === 'light' ? 'light' : 'dark'; } catch { return 'dark'; }
@@ -42,6 +44,7 @@ export function App() {
   const [appName, setAppName] = useState('');
   const appFile = useRef<File | null>(null);
   const appGeneration = useRef(0);
+  const [cpu, setCpu] = useState<CpuLog | null>(null);
   const [mapping, setMapping] = useState<MappingTrajectory[]>([]);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [busy, setBusy] = useState<'import' | 'export' | 'map' | 'demo' | null>(null);
@@ -112,7 +115,7 @@ export function App() {
   const leftIndex = recording ? sampleAt(recording.scans.left, timeNs) : null;
   const rightIndex = recording ? sampleAt(recording.scans.right, timeNs) : null;
   useEffect(() => {
-    if (!client.current || !recording || page !== 'lidar') return;
+    if (!client.current || !recording || (page !== 'lidar' && page !== 'map')) return;
     let cancelled = false;
     const active = client.current;
     Promise.all([leftIndex ? active.scan(leftIndex.ref) : null, rightIndex ? active.scan(rightIndex.ref) : null]).then(([left, right]) => { if (!cancelled) setScans({ left, right }); }).catch(error => { if (!cancelled) setNotice({ kind: 'error', text: String(error.message ?? error) }); });
@@ -156,7 +159,7 @@ export function App() {
       const result = await candidate.open(files, value => { if (generation === importGeneration.current) setProgress(value); });
       if (generation !== importGeneration.current) { candidate.close(); return null; }
       client.current?.close(); client.current = candidate; pendingClient.current = null;
-      setRecording(result); playhead.current = 0; setSeconds(0); setScans({ left: null, right: null }); setAppLog(null); setIsDemo(demo);
+      setRecording(result); playhead.current = 0; setSeconds(0); setScans({ left: null, right: null }); setAppLog(null); setCpu(null); setIsDemo(demo);
       setChartWindow([0, Math.max(.001, Math.min(20, secondsBetween(result.endNs, result.startNs)))]); setChartFollow(true);
       if (result.warnings.length) setNotice({ kind: 'success', text: `已导入 ${result.recordCount.toLocaleString()} 条记录，另有 ${result.warnings.length} 条数据提示。点击数据详情查看。` });
       return result;
@@ -186,7 +189,7 @@ export function App() {
     let selected: ReturnType<typeof classifyDataFiles>;
     try { selected = classifyDataFiles(files); }
     catch (error) { setNotice({ kind: 'error', text: error instanceof Error ? error.message : String(error) }); return; }
-    const { sensors, app, maps: mapFiles } = selected;
+    const { sensors, app, maps: mapFiles, cpu: cpuFiles } = selected;
     if (!sensors.length) {
       if (app && !folder) await importEvents(app);
       else setNotice({ kind: 'error', text: '没有找到传感器日志。请选择含 record.log / .sensorlog、app.log 和可选 maps 的 data 文件夹。' });
@@ -202,11 +205,14 @@ export function App() {
     try {
       const events = appFile.current ? await attachApp(appFile.current, result, generation) : null;
       if (generation !== importGeneration.current) return;
-      let loaded: MapPackage[] = [], warnings: string[] = [];
+      const cpuLog = await readCpuFiles(cpuFiles, result);
+      if (generation !== importGeneration.current) return;
+      setCpu(cpuLog);
+      let loaded: MapPackage[] = [], warnings: string[] = [...cpuLog.warnings];
       if (mapFiles.length) {
         const collection = await readMapCollection(mapFiles);
         if (generation !== importGeneration.current) return;
-        loaded = collection.maps; warnings = collection.warnings;
+        loaded = collection.maps; warnings.push(...collection.warnings);
         setMaps(previous => [...previous.filter(item => !loaded.some(map => map.name === item.name)), ...loaded]);
         setMapping(previous => [...previous.filter(item => !loaded.some(map => map.name === item.mapId)), ...loaded.flatMap(map => map.trajectory ? [map.trajectory] : [])]);
       }
@@ -217,7 +223,7 @@ export function App() {
       const used = [...new Set(events.events.flatMap(event => event.mapId ? [event.mapId] : []))];
       const catalog = folder ? loaded : [...maps.filter(item => !loaded.some(map => map.name === item.name)), ...loaded];
       const missing = used.filter(name => !catalog.some(map => map.name === name));
-      setNotice({ kind: 'success', text: `已建立事件时间轴，载入 ${result.files.length} 段日志、${catalog.length} 套地图。${used.length ? `日志关联地图：${used.join('、')}。` : ''}${missing.length ? `缺少地图 ${missing.join('、')}，对应时段仅显示轨迹。` : '建图时显示最终地图与动态轨迹，定位时自动匹配地图，未定位时隐藏底图。'}${warnings.length ? warnings.join(' ') : ''}` });
+      setNotice({ kind: 'success', text: `已建立事件时间轴，载入 ${result.files.length} 段日志、${catalog.length} 套地图、${cpuLog.samples.length.toLocaleString()} 个 CPU 采样。${used.length ? `日志关联地图：${used.join('、')}。` : ''}${missing.length ? `缺少地图 ${missing.join('、')}，对应时段仅显示轨迹。` : '建图时显示最终地图与动态轨迹，定位时自动匹配地图，未定位时隐藏底图。'}${warnings.length ? warnings.join(' ') : ''}` });
     } catch (error) { if (generation === importGeneration.current) setNotice({ kind: 'error', text: error instanceof Error ? error.message : String(error) }); }
     finally { if (generation === importGeneration.current) { setBusy(null); setProgress(null); } }
   }
@@ -244,14 +250,15 @@ export function App() {
   async function loadDemo() {
     setBusy('demo'); setNotice(null);
     try {
-      const names = ['record.log', 'warehouse.yaml', 'warehouse.pgm', 'warehouse_freedom.yaml', 'warehouse_freedom.pgm', 'app.log'];
+      const names = ['record.log', 'warehouse.yaml', 'warehouse.pgm', 'warehouse_freedom.yaml', 'warehouse_freedom.pgm', 'app.log', 'cpu_demo.csv'];
       const files = await Promise.all(names.map(async name => { const response = await fetch(`${import.meta.env.BASE_URL}demo/${name}`); if (!response.ok) throw new Error(`无法读取示例 ${name}`); return new File([await response.blob()], name); }));
       const result = await openRecording([files[0]], true);
       if (!result) return;
       const generation = importGeneration.current;
-      const [demoMaps, demoEvents] = await Promise.all([readMapFolder(files.slice(1, 5)), readAppLog(files[5], result)]);
+      setBusy('demo');
+      const [demoMaps, demoEvents, demoCpu] = await Promise.all([readMapFolder(files.slice(1, 5)), readAppLog(files[5], result), readCpuFiles([files[6]], result)]);
       if (generation !== importGeneration.current) return;
-      setMaps([demoMaps]); setMapChoice('localization'); setAppLog(demoEvents); setAppName('app.log'); appFile.current = files[5]; setMapping([]);
+      setMaps([demoMaps]); setMapChoice('localization'); setAppLog(demoEvents); setAppName('app.log'); appFile.current = files[5]; setMapping([]); setCpu(demoCpu);
       seek(0); setPage('lidar');
       setNotice({ kind: 'success', text: '已载入合成示例。它使用真实日志格式；地图与事件也是独立导入的数据。' });
     } catch (error) { setNotice({ kind: 'error', text: error instanceof Error ? error.message : String(error) }); }
@@ -285,13 +292,13 @@ export function App() {
     {notice && <div className={`notice notice-${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.kind === 'success' ? <Check size={16} /> : <InfoIcon />}<span>{notice.text}</span><button aria-label="关闭提示" onClick={() => setNotice(null)}><X size={15} /></button></div>}
     {busy && <div className="progress-banner" role="status"><LoaderCircle className="spin" size={15} /><span>{progress?.phase || (busy === 'map' ? '读取地图文件夹' : '读取示例数据')}</span><small>{progress?.detail ?? ''}</small><span className="progress-percent">{progress && progress.total > 0 ? `${Math.min(100, Math.round(progress.done / progress.total * 100))}%` : ''}</span>{busy === 'import' && <button className="text-button" onClick={() => { ++importGeneration.current; pendingClient.current?.close(); pendingClient.current = null; setBusy(null); setProgress(null); }}>取消</button>}<i style={{ width: `${progress && progress.total ? Math.min(100, progress.done / progress.total * 100) : 8}%` }} /></div>}
     <main className="view-content">
-      {!readyRecording ? <div className="empty-workspace"><div className="welcome-mark"><Radar size={42} strokeWidth={1.2} /></div><span className="eyebrow">SMART SENSOR WORKSPACE</span><h1>导入一次 Smart 录制</h1><p>选择 data 文件夹，自动读取传感器日志、app.log 与地图，建立事件时间轴。</p><div className="import-checklist"><span>{recording ? "✓" : "1"} 传感器数据 {recording ? `${recording.files.length} 个文件已载入` : "必需"}</span><span>{appLog ? "✓" : "2"} app.log {appName || "必需"}</span><span>{maps.length ? "✓" : "3"} maps 地图（可选，自动匹配同名 pbstream）</span></div><div className="welcome-actions"><button className="primary-button" disabled={!!busy} onClick={() => directoryInput.current?.click()}><Upload size={17} />选择 data 文件夹</button><button className="secondary-button" disabled={!!busy} onClick={() => void loadDemo()}>体验示例数据</button></div><div className="drop-hint">也可以将日志文件拖到这里<span>ProtoStream · 单文件或分段录制 · 数据不上传</span></div><div className="welcome-formats"><span><Radar size={15} />左右雷达</span><span><MapIcon size={15} />独立地图</span><span><Activity size={15} />IMU</span><span><CarFront size={15} />里程计</span></div></div> : page === 'lidar' || page === 'map' ? <SpatialView key={recording!.files.map(file => file.name).join('|')} page={page} recording={readyRecording} timeNs={timeNs} scans={scans} robot={robot} maps={activeMap} mapChoice={mapChoice} onMapChoice={setMapChoice} theme={theme} phases={phases} mapping={mapping} logOffsetNs={logOffsetNs} /> : <PlotGrid recording={readyRecording} currentSeconds={seconds} window={chartWindow} onWindowChange={setChartWindow} onSeek={seek} theme={theme} page={page} follow={chartFollow} onFollowChange={setChartFollow} />}
+      {!readyRecording ? <div className="empty-workspace"><div className="welcome-mark"><Radar size={42} strokeWidth={1.2} /></div><span className="eyebrow">SMART SENSOR WORKSPACE</span><h1>导入一次 Smart 录制</h1><p>选择 data 文件夹，自动读取传感器日志、app.log 与地图，建立事件时间轴。</p><div className="import-checklist"><span>{recording ? "✓" : "1"} 传感器数据 {recording ? `${recording.files.length} 个文件已载入` : "必需"}</span><span>{appLog ? "✓" : "2"} app.log {appName || "必需"}</span><span>{maps.length ? "✓" : "3"} maps 地图（可选，自动匹配同名 pbstream）</span></div><div className="welcome-actions"><button className="primary-button" disabled={!!busy} onClick={() => directoryInput.current?.click()}><Upload size={17} />选择 data 文件夹</button><button className="secondary-button" disabled={!!busy} onClick={() => void loadDemo()}>体验示例数据</button></div><div className="drop-hint">也可以将日志文件拖到这里<span>ProtoStream · 单文件或分段录制 · 数据不上传</span></div><div className="welcome-formats"><span><Radar size={15} />左右雷达</span><span><MapIcon size={15} />独立地图</span><span><Activity size={15} />IMU</span><span><CarFront size={15} />里程计</span></div></div> : page === 'lidar' || page === 'map' ? <SpatialView key={recording!.files.map(file => file.name).join('|')} page={page} recording={readyRecording} timeNs={timeNs} scans={scans} robot={robot} maps={activeMap} mapChoice={mapChoice} onMapChoice={setMapChoice} theme={theme} phases={phases} mapping={mapping} logOffsetNs={logOffsetNs} onSeek={value => { setPlaying(false); seek(value); }} /> : page === 'cpu' ? <ResourceView cpu={cpu} recording={readyRecording} currentSeconds={seconds} window={chartWindow} onWindowChange={setChartWindow} onSeek={seek} theme={theme} follow={chartFollow} onFollowChange={setChartFollow} /> : <PlotGrid recording={readyRecording} currentSeconds={seconds} window={chartWindow} onWindowChange={setChartWindow} onSeek={seek} theme={theme} page={page} follow={chartFollow} onFollowChange={setChartFollow} />}
     </main>
     <Timeline recording={readyRecording} seconds={seconds} playing={playing} speed={speed} loop={loop} events={allEvents} isDemo={isDemo} onSeek={seek} onToggle={togglePlay} onStep={step} onSpeed={setSpeed} onLoop={() => setLoop(value => !value)} onInfo={() => setDetails(true)} />
     <input hidden ref={dataInput} type="file" accept=".log,.sensorlog" multiple onChange={e => void importData(filesFrom(e.currentTarget))} aria-label="日志文件" />
     <input hidden ref={node => { directoryInput.current = node; node?.setAttribute('webkitdirectory', ''); }} type="file" multiple onChange={e => void importData(filesFrom(e.currentTarget), true)} aria-label="data 文件夹" />
     <input hidden ref={robotInput} type="file" accept=".urdf,.xml,.yaml,.yml" multiple onChange={e => void importRobot(filesFrom(e.currentTarget))} aria-label="车辆配置文件" />
-    <dialog ref={dialog} className="details-dialog" onClose={() => setDetails(false)} onClick={e => { if (e.target === e.currentTarget) setDetails(false); }}><div className="dialog-heading"><h2>数据与配置</h2><button className="icon-button" onClick={() => setDetails(false)} aria-label="关闭详情"><X size={20} /></button></div><div className="dialog-body"><h3>当前录制</h3>{recording ? <><dl><dt>来源</dt><dd>{recording.files.map(file => `${file.name} · ${formatBytes(file.size)}`).join('，')}</dd><dt>时间覆盖</dt><dd>{formatTimestamp(recording.startNs, logOffsetNs)}<br />{formatTimestamp(recording.endNs, logOffsetNs)}</dd><dt>记录</dt><dd>{recording.recordCount.toLocaleString()} 条 · {formatTime(duration, true)}</dd><dt>IMU / Odom</dt><dd>{recording.imu.length.toLocaleString()} / {recording.odom.length.toLocaleString()}</dd><dt>左右雷达</dt><dd>{recording.scans.left.length.toLocaleString()} / {recording.scans.right.length.toLocaleString()} 帧</dd><dt>定位轨迹</dt><dd>{recording.localization.length.toLocaleString()} 个采样</dd><dt>补充事件</dt><dd>{appLog?.events.length ?? 0} 个</dd></dl>{!appLog && <p className="dialog-hint">请重新选择包含同次录制 app.log 的完整 data 文件夹以建立事件时间轴。按明确的重定位时间或设备 now 时间校准，不依赖浏览器时区。</p>}{recording.warnings.length > 0 && <div className="diagnostics"><h4>数据提示</h4>{recording.warnings.map((warning, index) => <p key={index}>{warning}</p>)}</div>}</> : <p>先选择传感器日志，或体验合成示例。</p>}<h3>地图目录</h3><p>{maps.length ? `已载入 ${maps.length} 套地图：${maps.map(map => map.name).join("、")}。播放时按 app.log 的地图名称自动切换。` : "地图可随 data 文件夹一起导入。需要 YAML 及对应的 PGM 或 PNG，同名 pbstream 提供建图轨迹。"}</p><h3>车辆配置</h3><dl><dt>车身轮廓</dt><dd>{(robot.footprint.front + robot.footprint.rear).toFixed(3)} × {(robot.footprint.halfWidth * 2).toFixed(3)} m</dd><dt>参考原点</dt><dd>后轴中心，前 {robot.footprint.front} m，后 {robot.footprint.rear} m</dd><dt>来源</dt><dd>{robot.footprint.source}</dd><dt>传感器外参</dt><dd>优先使用日志内录制的 TF，缺少时使用车辆配置。</dd></dl><button className="secondary-button" onClick={() => robotInput.current?.click()}><Settings2 size={15} />导入 URDF 与 footprint 配置</button><h3>导出与本地使用</h3><p>默认导出全部时段的常用 ROS 话题，与本机转换脚本兼容。ZIP 内是标准 SQLite3 ROS 2 bag，解压后使用 <code>ros2 bag info smart_ros2_bag</code>。可在导出按钮旁的选项中附加原始逐点雷达和原始日志归档。开启归档后，可按包内 manifest.json 说明还原源文件。</p><p className="dialog-hint">无需 ROS 环境即可查看。当前浏览器导出上限为 2 GiB，实际可用容量受浏览器内存限制。超限会明确停止，不生成部分数据包。</p></div></dialog>
+    <dialog ref={dialog} className="details-dialog" onClose={() => setDetails(false)} onClick={e => { if (e.target === e.currentTarget) setDetails(false); }}><div className="dialog-heading"><h2>数据与配置</h2><button className="icon-button" onClick={() => setDetails(false)} aria-label="关闭详情"><X size={20} /></button></div><div className="dialog-body"><h3>当前录制</h3>{recording ? <><dl><dt>来源</dt><dd>{recording.files.map(file => `${file.name} · ${formatBytes(file.size)}`).join('，')}</dd><dt>时间覆盖</dt><dd>{formatTimestamp(recording.startNs, logOffsetNs)}<br />{formatTimestamp(recording.endNs, logOffsetNs)}</dd><dt>记录</dt><dd>{recording.recordCount.toLocaleString()} 条 · {formatTime(duration, true)}</dd><dt>IMU / Odom</dt><dd>{recording.imu.length.toLocaleString()} / {recording.odom.length.toLocaleString()}</dd><dt>左右雷达</dt><dd>{recording.scans.left.length.toLocaleString()} / {recording.scans.right.length.toLocaleString()} 帧</dd><dt>定位轨迹</dt><dd>{recording.localization.length.toLocaleString()} 个采样</dd><dt>CPU / 内存</dt><dd>{cpu?.samples.length.toLocaleString() ?? 0} 个采样 · {cpu?.sources.length ?? 0} 个文件</dd><dt>补充事件</dt><dd>{appLog?.events.length ?? 0} 个</dd></dl>{!appLog && <p className="dialog-hint">请重新选择包含同次录制 app.log 的完整 data 文件夹以建立事件时间轴。按明确的重定位时间或设备 now 时间校准，不依赖浏览器时区。</p>}{recording.warnings.length > 0 && <div className="diagnostics"><h4>数据提示</h4>{recording.warnings.map((warning, index) => <p key={index}>{warning}</p>)}</div>}</> : <p>先选择传感器日志，或体验合成示例。</p>}<h3>地图目录</h3><p>{maps.length ? `已载入 ${maps.length} 套地图：${maps.map(map => map.name).join("、")}。播放时按 app.log 的地图名称自动切换。` : "地图可随 data 文件夹一起导入。需要 YAML 及对应的 PGM 或 PNG，同名 pbstream 提供建图轨迹。"}</p><h3>车辆配置</h3><dl><dt>车身轮廓</dt><dd>{(robot.footprint.front + robot.footprint.rear).toFixed(3)} × {(robot.footprint.halfWidth * 2).toFixed(3)} m</dd><dt>参考原点</dt><dd>后轴中心，前 {robot.footprint.front} m，后 {robot.footprint.rear} m</dd><dt>来源</dt><dd>{robot.footprint.source}</dd><dt>传感器外参</dt><dd>优先使用日志内录制的 TF，缺少时使用车辆配置。</dd></dl><button className="secondary-button" onClick={() => robotInput.current?.click()}><Settings2 size={15} />导入 URDF 与 footprint 配置</button><h3>导出与本地使用</h3><p>默认导出全部时段的常用 ROS 话题，与本机转换脚本兼容。ZIP 内是标准 SQLite3 ROS 2 bag，解压后使用 <code>ros2 bag info smart_ros2_bag</code>。可在导出按钮旁的选项中附加原始逐点雷达和原始日志归档。开启归档后，可按包内 manifest.json 说明还原源文件。</p><p className="dialog-hint">无需 ROS 环境即可查看。当前浏览器导出上限为 2 GiB，实际可用容量受浏览器内存限制。超限会明确停止，不生成部分数据包。</p></div></dialog>
     {dragOver && <div className="drop-overlay"><Upload size={38} /><strong>松开以导入传感器数据或 app.log</strong></div>}
   </div>;
 }

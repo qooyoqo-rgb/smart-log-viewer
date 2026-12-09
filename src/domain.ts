@@ -52,4 +52,6 @@ export type MapPackage = { name: string; localization: RasterMap | null; obstacl
 export type ExportResult = { blob: Blob; filename: string; messageCount: number; sourceBytes: number; warnings: string[] };
 export type BagExportSettings = { includeRawPointClouds: boolean; includeSourceArchive: boolean };
 export type Theme = 'dark' | 'light';
-export type Page = 'lidar' | 'map' | 'imu' | 'odom';
+export type CpuSample = { timeNs: bigint; source: string; pid: number; cores: number; processCpu: number; systemCpu: number; memoryPercent: number; rssMiB: number; virtualMiB: number };
+export type CpuLog = { samples: CpuSample[]; sources: string[]; cores: number; warnings: string[] };
+export type Page = 'lidar' | 'map' | 'imu' | 'odom' | 'cpu';
