@@ -22,7 +22,8 @@ export function Timeline({ recording, seconds, playing, speed, loop, events, isD
         const important = ['mapping-start', 'mapping-end', 'relocalization', 'localization-start'].includes(event.kind);
         const showLabel = important && left - lastLabel > 8 && left < 93;
         if (showLabel) lastLabel = left;
-        return <button key={`${event.timeNs}-${index}`} className={`event-marker ${event.kind === 'relocalization' ? 'event-relocation' : ''}`} style={{ left: `${left}%` }} aria-label={`${event.label} ${formatTime(recording ? secondsBetween(event.timeNs, recording.startNs) : 0)}`} title={`${event.label}\n${event.source}\n${event.detail ?? ''}`} onClick={() => recording && onSeek(secondsBetween(event.timeNs, recording.startNs))}>{showLabel && <span>{event.label}</span>}<i /></button>;
+        const label = `${event.label}${event.mapId ? ` · 地图 ${event.mapId}` : ''}`;
+        return <button key={`${event.timeNs}-${index}`} className={`event-marker ${event.kind === 'relocalization' ? 'event-relocation' : ''}`} style={{ left: `${left}%` }} aria-label={`${label} ${formatTime(recording ? secondsBetween(event.timeNs, recording.startNs) : 0)}`} title={`${label}\n${event.source}\n${event.detail ?? ''}`} onClick={() => recording && onSeek(secondsBetween(event.timeNs, recording.startNs))}>{showLabel && <span>{label}</span>}<i /></button>;
       })}
       <div className="seek-playhead" style={{ left: `${duration ? seconds / duration * 100 : 0}%` }} aria-hidden="true" />
       <input type="range" aria-label="播放时间" min={0} max={duration || 1} step={0.001} value={seconds} disabled={!recording || !duration} onChange={e => onSeek(Number(e.target.value))} />

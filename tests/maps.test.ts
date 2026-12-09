@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_ROBOT_CONFIG, parsePgm, parseRobotConfig, readMapFolder } from '../src/io/maps';
+import { DEFAULT_ROBOT_CONFIG, parsePgm, parseRobotConfig, readMapCollection, readMapFolder } from '../src/io/maps';
 
 const encode = (value: string) => new TextEncoder().encode(value);
 
@@ -49,6 +49,27 @@ describe('PGM import', () => {
 });
 
 describe('independent map-folder import', () => {
+  it('loads a catalog with separate maps and freedom pairs, preserving absolute image references', async () => {
+    const result = await readMapCollection([
+      file('data/maps/a/a.yaml', metadata('data/maps/a/a.pgm')), file('data/maps/a/a.pgm', tinyPgm),
+      file('data/maps/a/a_freedom.yaml', metadata('a_freedom.pgm')), file('data/maps/a/a_freedom.pgm', tinyPgm),
+      file('data/maps/second-map/second-map.yaml', metadata('/deployed/maps/second-map/second-map.pgm')),
+      file('data/maps/second-map/second-map.pgm', tinyPgm),
+      file('data/maps/broken/broken.yaml', metadata('missing.pgm')),
+    ]);
+    expect(result.maps.map(map => map.name)).toEqual(['a', 'second-map']);
+    expect(result.maps[0].obstacle?.imageName).toBe('data/maps/a/a_freedom.pgm');
+    expect(result.maps[1].localization?.imageName).toBe('data/maps/second-map/second-map.pgm');
+    expect(result.warnings).toEqual([expect.stringContaining('missing image')]);
+    expect(await readMapCollection([])).toEqual({ maps: [], warnings: [] });
+  });
+
+  it('rejects ambiguous map names across separate directories', async () => {
+    await expect(readMapCollection([
+      file('first/a.yaml', metadata('a.pgm')), file('first/a.pgm', tinyPgm),
+      file('second/a.yaml', metadata('a.pgm')), file('second/a.pgm', tinyPgm),
+    ])).rejects.toThrow(/重复/);
+  });
   it('retains rotated origin, grayscale and independent freedom metadata', async () => {
     const result = await readMapFolder([
       file('yi/yi.yaml', metadata('/deployment/data/maps/yi/yi.pgm')),

@@ -42,8 +42,6 @@ function pathOf(file: File): string {
 export function prepareRecordingFiles(files: readonly File[]): File[] {
   const candidates = files.filter(file => recordName.test(file.name) || segmentName.test(file.name) || /(?:\.sensorlog|^record\.log)$/.test(file.name));
   if (!candidates.length) throw new Error('No record.log or sensorlog files found.');
-  const directories = new Set(candidates.map(file => pathOf(file).split('/').slice(0, -1).join('/')));
-  if (directories.size !== 1) throw new Error('Multiple recording directories found. Select one boot session.');
   const identifiers = new Set<string>();
   for (const file of candidates) {
     const numbered = segmentName.exec(file.name);
@@ -291,7 +289,7 @@ export async function indexRecording(files: readonly File[], options: JobOptions
     localization: [], wheel: [], staticTransforms: [], scans: { left: [], right: [] }, events: [],
   };
   const segments = new Set<number>();
-  let lastStatus: number | undefined;
+  let lastStatus: number | undefined, lastStatusSession: string | undefined;
   for await (const { record, ref } of records(files, options, message => {
     recording.warnings.push(message);
     options.onProgress?.({ phase: 'warning', done: 0, total: 0, detail: message });
@@ -317,9 +315,10 @@ export async function indexRecording(files: readonly File[], options: JobOptions
       case 'static': recording.staticTransforms.push(record); break;
       case 'localization':
         recording.localization.push(record);
-        if (record.status !== lastStatus && record.timeNs > 0n) {
+        const statusSession = pathOf(files[ref.fileIndex]).split('/').slice(0, -1).join('/');
+        if ((record.status !== lastStatus || lastStatusSession !== statusSession) && record.timeNs > 0n) {
           recording.events.push({ timeNs: record.timeNs, kind: 'localization-status', label: `Localization status ${record.status}`, status: record.status, source: record.sensorId, detail: lastStatus === undefined ? 'First recorded localization status.' : `Recorded status changed from ${lastStatus} to ${record.status}.` });
-          lastStatus = record.status;
+          lastStatus = record.status; lastStatusSession = statusSession;
         }
         break;
       case 'lidar':

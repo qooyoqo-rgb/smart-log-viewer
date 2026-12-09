@@ -132,3 +132,11 @@ Worker 错误已在浏览器复现。打开页面后重新构建会删除旧的�
 ZIP 的 events.json 已核对 18 个业务事件及两段精确建图边界；mapping_trajectory.json 已核对地图 2/3 的 264/10,058 个真实节点。标准 ROS 话题未因地图选择、当前播放位置或轨迹开关而裁剪。浏览器未记录错误或警告。
 
 导出顺序读取使用每文件 1 MiB 的可选缓存，单帧读取仍保持原有精确范围；并发读取和逐帧读边界回归通过。最终构建和 90 个测试通过。证据为 `.verification/ikea-events/native-bag.json`、`independent-bag.json`、`download.json`、`export-complete.jpg`，完整 ZIP 为同目录的 `ikea_full_ros2_bag.zip`。
+
+## data 文件夹整目录导入（2026-12-09）
+
+- adb_pull_20261207_172939_7351d3/data 一次选择：读取两个启动目录、61,759 条传感器记录、app.log 和 4 套地图。与 app.log 中两次加载地图 a 对应；两次重定位失败均显示未定位并隐藏底图。
+- 四套地图的同名 pbstream 分别读取 211、421、413、1,018 个节点。其他文本日志、CPU CSV 和视频未参与传感器索引。
+- 网页实际导出 51,251,212 字节、82,319 条消息、2 个 SQLite 分卷。原生 ROS 2 顺序读取无时间倒退；独立 Python 反序列化全部消息，对比 IMU、Odom、轮速和定位的时间戳及字段通过。ZIP 保留 events.json 和各地图 mapping_trajectory.json。
+- 宜家原始目录一次选择：读取 8 段、1,434,053 条记录及地图 1/2/3。浏览器在定位正常事件自动显示地图 2，切到地图 3 的建图段后隐藏底图并显示真实 pbstream 轨迹。地图名随事件切换，无需重新导入。
+- 真实文件、报告和截图仅留在 .verification/data-folder/，不进入仓库。

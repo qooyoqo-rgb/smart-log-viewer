@@ -5,6 +5,7 @@ import { findTransform, transformPoint, transformsAt, yawOf } from '../lib/geome
 import { formatTimestamp, secondsBetween } from '../lib/time';
 
 import { currentLocalization, sessionTrajectories, trajectoryPose } from '../lib/session-trajectory';
+import { canShowMap } from '../lib/session-map';
 import { phaseAt } from '../io/events';
 
 type Props = { page: 'lidar' | 'map'; recording: Recording; timeNs: bigint; scans: { left: ScanFrame | null; right: ScanFrame | null }; robot: RobotConfig; maps: MapPackage | null; mapChoice: MapChoice; onMapChoice: (choice: MapChoice) => void; theme: Theme; phases: TimelinePhase[]; mapping: MappingTrajectory[]; logOffsetNs?: bigint };
@@ -34,10 +35,11 @@ export function SpatialView({ page, recording, timeNs, scans, robot, maps, mapCh
   const mappingPose = phase?.mode === 'mapping' ? trajectoryPose(activePath, timeNs) : null;
   const activePose = mappingPose?.pose ?? current?.pose ?? null;
   const reference = phase?.mode === 'mapping' && !!activePath?.reference;
-  const mapMatches = !phase?.mapId || !maps || phase.mapId === maps.name;
-  const viewMapId = phase?.mapId ?? maps?.name;
+  const mapMatches = !!phase?.mapId && phase.mapId === maps?.name;
+  const viewMapId = phase?.mapId;
   const shownPaths = paths.filter(path => (viewMapId ? path.mapId === viewMapId : path.session === phase?.session) && (!path.reference || path.session === phase?.session));
-  const raster = mapChoice === 'none' ? null : maps?.[mapChoice] ?? null;
+  const showMap = canShowMap(phase, current) && mapMatches;
+  const raster = showMap && mapChoice !== 'none' ? maps?.[mapChoice] ?? null : null;
   const transforms = useMemo(() => transformsAt(recording, robot, timeNs), [recording, robot, timeNs]);
   const aligned = useMemo(() => {
     const result: { side: 'left' | 'right'; frame: ScanFrame; pose: Pose | null }[] = [];
@@ -212,7 +214,7 @@ export function SpatialView({ page, recording, timeNs, scans, robot, maps, mapCh
 
   return <section className="spatial-view" aria-label={page === 'lidar' ? '雷达点云视图' : '地图与定位视图'}>
     <div className="spatial-toolbar">
-      <div className="panel-title">{page === 'lidar' ? '2D 雷达点云' : '地图与定位'}<span className="panel-subtitle">{page === 'lidar' ? '原始点云 · BASE_LINK' : maps?.name ?? '未导入地图文件夹'}</span></div>
+      <div className="panel-title">{page === 'lidar' ? '2D 雷达点云' : '地图与定位'}<span className="panel-subtitle">{page === 'lidar' ? '原始点云 · BASE_LINK' : phase?.mapId ? `地图 ${phase.mapId}${maps ? ' · 已匹配' : ' · 未导入'}` : '地图未记录'}</span></div>
       <div className="toolbar-actions">
         <ToolButton title={`车身轮廓 · ${robot.footprint.source}`} active={showBody} onClick={() => setShowBody(!showBody)}><RectangleHorizontal size={17} /><span>车身轮廓</span></ToolButton>
         <ToolButton title="跟随车身" active={follow} onClick={() => setFollow(!follow)}><Crosshair size={17} /><span>跟随车身</span></ToolButton>
@@ -229,10 +231,10 @@ export function SpatialView({ page, recording, timeNs, scans, robot, maps, mapCh
       </div>
       {page === 'map' && activePose && <aside className="pose-inspector"><h3>当前位姿 <span className={`status-badge status-${current?.status ?? 0}`}>{phase?.mode === 'mapping' ? '建图中' : statusLabels[current?.status ?? -1]}</span></h3>{[['X', `${activePose.position[0].toFixed(3)} m`], ['Y', `${activePose.position[1].toFixed(3)} m`], ['Yaw', `${(yawOf(activePose.orientation) * 180 / Math.PI).toFixed(1)}°`], ['来源', phase?.mode === 'mapping' ? reference ? '里程计参考' : 'pbstream 优化节点' : '/localization'], ['地图', phase?.mapId ?? '未记录'], ['Score', current && Number.isFinite(current.score) ? current.score.toFixed(3) : '—']].map(([key, value]) => <div key={key}><span>{key}</span><code>{value}</code></div>)}</aside>}
       {page === 'map' && !activePose && <div className="canvas-notice"><MapIcon size={24} /><strong>{phase?.mode === 'mapping' ? '当前时刻尚无建图轨迹采样' : phase?.mode === 'idle' ? '当前时段未建图 / 未定位' : '当前时刻尚无定位数据'}</strong><span>地图可选。按事件阶段选择轨迹；没有新位姿时不沿用上一阶段的小车位置。</span></div>}
-      {page === 'map' && (reference || !mapMatches) && <div className="spatial-warning">{reference ? '当前为建图段里程计参考，未叠加地图。导入同编号地图目录中的 pbstream 可查看真实建图轨迹。' : `当前阶段使用地图 ${phase?.mapId}，已导入 ${maps?.name}；背景地图暂不叠加。`}</div>}
+      {page === 'map' && <div className={reference || (canShowMap(phase, current) && !mapMatches) ? 'spatial-warning' : 'spatial-state'}>{phase?.mode === 'mapping' ? reference ? '建图中 · 隐藏底图。当前为里程计参考，导入同名 pbstream 可查看真实建图轨迹。' : '建图中 · 隐藏底图，显示真实建图轨迹。' : !canShowMap(phase, current) ? '未定位 · 隐藏底图，等待有效定位。' : !mapMatches ? `当前使用地图 ${phase?.mapId ?? '名称未记录'}，未找到匹配地图；仅显示定位轨迹。` : `已自动匹配地图 ${maps?.name}`}</div>}
       {page === 'lidar' && !aligned.length && <div className="canvas-notice"><Crosshair size={24} /><strong>当前时刻没有雷达帧</strong><span>可以拖动时间轴，或继续播放到雷达数据所在时刻。</span></div>}
       {aligned.some(item => !item.pose) && page === 'lidar' && <div className="spatial-warning">有雷达帧缺少到 BASE_LINK 的变换，请导入对应 URDF。</div>}
-      <div className="canvas-footer"><span><Info size={14} />{page === 'lidar' ? '左右雷达独立显示 · 原始点云未去畸变' : !activePose ? '无当前位姿 · 地图可选' : reference ? '建图段里程计参考 · 相对起点' : phase?.mode === 'mapping' ? `建图轨迹 · ${activePath?.source ?? '无'} · 优化后节点` : mapChoice === 'none' ? '无地图背景' : raster ? `地图来源 · ${raster.yamlName}` : '地图未导入'}</span><span>{formatTimestamp(timeNs, logOffsetNs)}</span></div>
+      <div className="canvas-footer"><span><Info size={14} />{page === 'lidar' ? '左右雷达独立显示 · 原始点云未去畸变' : !activePose ? '无当前位姿 · 底图已隐藏' : reference ? '建图段里程计参考 · 相对起点' : phase?.mode === 'mapping' ? `建图轨迹 · ${activePath?.source ?? '无'} · 优化后节点` : mapChoice === 'none' ? '无地图背景' : raster ? `地图来源 · ${raster.yamlName}` : '地图未导入'}</span><span>{formatTimestamp(timeNs, logOffsetNs)}</span></div>
     </div>
   </section>;
 }

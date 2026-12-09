@@ -57,3 +57,11 @@ ROS 栅格地图支持 YAML 元数据和 P2、P5 PGM 或 PNG。图像行序、�
 开启“包含原始日志归档”后，`/smart/source_chunks` 为 `std_msgs/msg/UInt8MultiArray`。`layout.dim[0].label` 为 `smart-source-v1;source=N;offset=N`。按 source、offset 排序并连接 `data` 即可恢复原文件。开启归档时额外写入 `/smart/session`。包内 `manifest.json` 始终描述转换策略、选项与统计。
 
 导出 ZIP 中的 `events.json` 保存校准元数据、业务事件与阶段；`mapping_trajectory.json` 保存已导入的真实优化节点，明确标注 map 坐标系。里程计参考不会冒充建图位姿写入该附件。标准 ROS 话题的时间、类型和数量不受轨迹开关、播放位置或可选地图影响。
+
+## data 目录导入与地图关联
+
+主入口接受整个 data 或包含 data 的备份文件夹。递归发现一份 app.log、所有时间命名传感器分段和多套地图，忽略视频及其他日志。可读取跨启动目录的时间命名分段；重复分段标识仍会拒绝。每个源文件保留相对路径。
+
+地图按 YAML 文件名去除扩展名及 `_freedom` 后分组，并保留 YAML 图像引用的路径解析规则。每套地图仅读取同目录、同名 pbstream。app.log 的 mapping START/END 和 load map 事件提供 mapId；地图名称必须唯一，不猜测、不使用 default_map.json 替代历史事件。
+
+底图仅在有效定位阶段显示，建图、未定位、重定位等待、定位丢失和过期位姿都隐藏底图。重定位失败事件结束当前定位尝试。独立轨迹开关继续控制建图和定位轨迹。

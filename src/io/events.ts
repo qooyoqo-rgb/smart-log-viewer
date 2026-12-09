@@ -76,18 +76,19 @@ export async function readAppLog(file: File, recording: Pick<Recording, 'startNs
       const offset = hours * 3_600_000_000_000n;
       if (hours >= -14n && hours <= 14n && difference - offset > -5_000_000_000n && difference - offset < 5_000_000_000n) block.offsets.push(offset);
     }
-    const mapping = /SetSlamCommandData mapping_task:(START|END|CANCEL),\s*map_id:([^\s-]+)/.exec(line);
+    const mapping = /SetSlamCommandData mapping_task:(START|END|CANCEL),\s*map_id:(\S+?)(?:-{6,}|\s|$)/.exec(line);
     const load = /auto location: load map ([^,\s]+), attempt=/.exec(line);
     let kind: TimelineEventKind | null = null;
     if (/Application Start config_dir=/.test(line)) kind = 'session-start';
     else if (mapping) kind = mapping[1] === 'START' ? 'mapping-start' : 'mapping-end';
     else if (stamp) kind = 'relocalization';
     else if (load) kind = 'localization-start';
+    else if (/auto location: relocation failed/.test(line)) kind = 'localization-stop';
     else if (/auto location: stopped, localization switch set false|localizationState \S+ -> OFF/.test(line)) kind = 'localization-stop';
     else if (/Starting.*mapping|开始建图/i.test(line)) kind = 'mapping-start';
     else if (/结束建图/.test(line)) kind = 'mapping-end';
     if (kind) block.events.push({ timeNs: stamp ? secondsToNs(stamp[1]) : time, kind,
-      label: kind === 'session-start' ? '程序启动' : eventLabels[kind]!, source: `${file.name}:${lineNumber}`,
+      label: kind === 'session-start' ? '程序启动' : /auto location: relocation failed/.test(line) ? '重定位失败' : eventLabels[kind]!, source: `${file.name}:${lineNumber}`,
       detail: line.slice(0, 800), mapId: mapping?.[2] ?? load?.[1] });
   };
   const reader = file.stream().pipeThrough(new TextDecoderStream()).getReader();
@@ -128,13 +129,16 @@ export function phaseSegments(recording: Pick<Recording, 'startNs' | 'endNs'>, e
     if (event.timeNs > recording.endNs) break;
     let next = { ...state };
     if (event.kind === 'mapping-start') next = { mode: 'mapping', label: '建图中', tone: 'mapping', mapId: event.mapId, session: event.source };
-    else if (event.kind === 'mapping-end' || event.kind === 'localization-stop' || event.kind === 'session-start') next = { mode: 'idle', label: event.label === '未建图 / 未定位' ? event.label : '未定位', tone: 'idle', mapId: event.kind === 'mapping-end' ? state.mapId : undefined, session: event.source };
+    else if (event.kind === 'mapping-end' || event.kind === 'localization-stop' || event.kind === 'session-start') next = { mode: 'idle', label: event.label === '未建图 / 未定位' ? event.label : '未定位', tone: 'idle', mapId: event.kind === 'session-start' ? undefined : event.mapId ?? state.mapId, session: event.source };
     else if (event.kind === 'relocalization') next = { ...state, mode: 'relocating', label: '重定位', tone: 'relocating', session: state.mode === 'mapping' || state.mode === 'idle' ? event.source : state.session };
     else if (event.kind === 'localization-start') next = { mode: 'localization', label: '定位中', tone: 'localization', mapId: event.mapId, session: event.source };
     else if (event.kind === 'localization-status' && (!lifecycle || state.mode === 'localization' || state.mode === 'relocating')) {
-      if (event.status === -1) continue;
-      next = { ...state, mode: state.mode === 'relocating' && event.status === 2 ? 'relocating' : 'localization',
-        label: event.status === 2 ? '定位丢失' : event.status === 1 ? '定位欠佳' : '定位中', tone: event.status === 2 ? 'lost' : event.status === 1 ? 'relocating' : 'localization' };
+      if (event.status === -1) {
+        next = { ...state, mode: 'relocating', label: '未定位', tone: 'idle' };
+      } else {
+        next = { ...state, mode: state.mode === 'relocating' && event.status === 2 ? 'relocating' : 'localization',
+          label: event.status === 2 ? '定位丢失' : event.status === 1 ? '定位欠佳' : '定位中', tone: event.status === 2 ? 'lost' : event.status === 1 ? 'relocating' : 'localization' };
+      }
     } else continue;
     if (next.label === state.label && next.mapId === state.mapId && next.session === state.session) continue;
     if (event.timeNs > startNs) states.push({ ...state, startNs, endNs: event.timeNs });

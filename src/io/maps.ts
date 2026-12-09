@@ -190,9 +190,9 @@ async function readPng(file: File): Promise<{ width: number; height: number; pix
   } finally { bitmap.close(); }
 }
 
-export async function readMapFolder(files: readonly File[]): Promise<MapPackage> {
+async function mapEntries(files: readonly File[]): Promise<{ entries: FolderFile[]; metadata: MapMetadata[] }> {
   const entries = files.map(file => ({ file, path: normalizePath(file.webkitRelativePath || file.name) }));
-  if (new Set(entries.map(entry => entry.path)).size !== entries.length) throw new Error('The selected files contain duplicate relative paths. Select one map folder.');
+  if (new Set(entries.map(entry => entry.path)).size !== entries.length) throw new Error('The selected files contain duplicate relative paths. Keep unique file paths.');
   const metadata: MapMetadata[] = [];
   for (const entry of entries.filter(entry => /\.ya?ml$/i.test(entry.path))) {
     const parsed = mapMetadata(yaml(await entry.file.text(), entry.path), entry);
@@ -207,9 +207,19 @@ export async function readMapFolder(files: readonly File[]): Promise<MapPackage>
     }
     throw new Error('No map YAML metadata was found. Select a map folder containing YAML and its referenced PGM or PNG raster.');
   }
+  return { entries, metadata };
+}
+
+export async function readMapFolder(files: readonly File[]): Promise<MapPackage> {
+  const { entries, metadata } = await mapEntries(files);
   const sets = [...new Set(metadata.map(item => item.set))];
   if (sets.length !== 1) throw new Error(`Multiple map sets were selected: ${sets.join(', ')}. Select one map folder containing a map and its optional _freedom pair.`);
-  const result: MapPackage = { name: sets[0].split('/').pop()!, localization: null, obstacle: null, warnings: [] };
+  return readMapSet(entries, metadata);
+}
+
+async function readMapSet(entries: FolderFile[], metadata: MapMetadata[]): Promise<MapPackage> {
+  const set = metadata[0].set;
+  const result: MapPackage = { name: set.split('/').pop()!, localization: null, obstacle: null, warnings: [] };
   for (const item of metadata) {
     if (result[item.kind]) throw new Error(`Multiple ${item.kind} YAML files were selected. Keep one metadata file for map ${result.name}.`);
     const image = resolveImage(item, entries);
@@ -226,12 +236,28 @@ export async function readMapFolder(files: readonly File[]): Promise<MapPackage>
   }
   if (!result.localization) result.warnings.push('This folder contains only the obstacle map.');
   if (!result.obstacle) result.warnings.push('This folder contains only the localization map.');
-  const trajectoryFile = entries.find(entry => entry.file.name === `${result.name}.pbstream`);
+  const trajectoryFile = entries.find(entry => entry.path === `${set}.pbstream`);
   if (trajectoryFile) {
     try { result.trajectory = await (await import('./pbstream')).readMappingTrajectory(trajectoryFile.file); }
     catch (error) { result.warnings.push(`建图轨迹未读取：${error instanceof Error ? error.message : String(error)}`); }
   }
   return result;
+}
+
+export async function readMapCollection(files: readonly File[]): Promise<{ maps: MapPackage[]; warnings: string[] }> {
+  if (!files.some(file => /\.ya?ml$/i.test(file.name))) return { maps: [], warnings: files.length ? ['地图缺少 YAML 元数据，未加载底图。'] : [] };
+  const { entries, metadata } = await mapEntries(files);
+  const groups = new Map<string, MapMetadata[]>();
+  for (const item of metadata) groups.set(item.set, [...(groups.get(item.set) ?? []), item]);
+  const names = new Set<string>(), maps: MapPackage[] = [], warnings: string[] = [];
+  for (const [set, group] of groups) {
+    const name = set.split('/').pop()!;
+    if (names.has(name)) throw new Error(`地图名称 ${name} 在多个目录中重复，无法按 app.log 唯一匹配。`);
+    names.add(name);
+    try { maps.push(await readMapSet(entries, group)); }
+    catch (error) { warnings.push(`${name}：${error instanceof Error ? error.message : String(error)}`); }
+  }
+  return { maps, warnings };
 }
 
 type XmlNode = { name: string; attributes: Record<string, string>; children: XmlNode[] };

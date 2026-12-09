@@ -48,11 +48,23 @@ describe('recording input selection', () => {
     const timed = ['record_20210101_143454_10.log', 'record_20210101_143455.log', 'record_20210101_143454_2.log'].map(name => file([], name));
     expect(prepareRecordingFiles(timed).map(value => value.name)).toEqual(['record_20210101_143454_2.log', 'record_20210101_143454_10.log', 'record_20210101_143455.log']);
   });
-  it('rejects multiple boot directories, duplicate identifiers, and mixed formats', () => {
-    expect(() => prepareRecordingFiles([file([], 'record_20210101_143454.log', 'record.log/boot1/record_20210101_143454.log'), file([], 'record_20210101_143455.log', 'record.log/boot2/record_20210101_143455.log')])).toThrow(/boot session/);
+  it('orders timestamped logs across boot directories and retains their paths', () => {
+    const first = file([], 'record_20210101_143454.log', 'data/record.log/boot1/record_20210101_143454.log');
+    const second = file([], 'record_20210101_143534.log', 'data/record.log/boot2/record_20210101_143534.log');
+    expect(prepareRecordingFiles([second, first])).toEqual([first, second]);
+    expect(first.webkitRelativePath).toContain('boot1');
+  });
+  it('rejects duplicate identifiers and mixed formats', () => {
     expect(() => prepareRecordingFiles([file([], 'segment_1.sensorlog'), file([], 'segment_01.log')])).toThrow(/Duplicate/);
     expect(() => prepareRecordingFiles([file([], 'segment_1.sensorlog'), file([], 'record_20210101_143454.log')])).toThrow(/Mixed/);
     expect(() => prepareRecordingFiles([new File(['abc'], 'notes.txt')])).toThrow(/No record/);
+  });
+  it('records initial localization status per boot without repeating it for every segment', async () => {
+    const source = (directory: string, segment: number) => file([framed(raw({ sensor_id: 'localization', localization: {
+      fixed_frame_pose: { timestamp: (BigInt(ticks) + BigInt(segment) * 100n).toString() }, localization_status: 2,
+    } }))], `segment_${segment}.sensorlog`, `${directory}/segment_${segment}.sensorlog`);
+    const recording = await indexRecording([source('boot1', 1), source('boot1', 2), source('boot2', 3)]);
+    expect(recording.events.filter(event => event.kind === 'localization-status')).toHaveLength(2);
   });
 });
 

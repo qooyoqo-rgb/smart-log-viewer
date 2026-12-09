@@ -1,13 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import type { MappingTrajectory, Recording, TimelineEvent } from '../src/domain';
+import type { LocalizationRecord, MapPackage, MappingTrajectory, Recording, TimelineEvent } from '../src/domain';
 import { phaseAt, phaseSegments, readAppLog } from '../src/io/events';
 import { sessionTrajectories, trajectoryPose } from '../src/lib/session-trajectory';
+import { canShowMap, mapForPhase } from '../src/lib/session-map';
 
 const startNs = 1609504800_000000000n;
 const recording: Recording = { files: [], startNs, endNs: startNs + 120_000000000n, recordCount: 0, counts: {}, warnings: [], imu: [], odom: [], localization: [], wheel: [], staticTransforms: [], scans: { left: [], right: [] }, events: [] };
 const line = (time: string, message: string) => `[2021-01-01 ${time}] [LOGIC] [info] [test.cpp:1] ${message}`;
 
 describe('Smart application lifecycle', () => {
+  it('preserves hyphens in map names and hides a failed relocation until a new attempt', async () => {
+    const app = await readAppLog(new File([[line('12:40:00.000', 'Application Start config_dir=config/'),
+      line('12:40:01.000', 'HandleTimeStamp now: 1609504801.000'),
+      line('12:40:02.000', 'SetSlamCommandData mapping_task:START, map_id:second-map------'),
+      line('12:40:20.000', 'SetSlamCommandData mapping_task:END, map_id:second-map------'),
+      line('12:40:21.000', 'auto location: load map second-map, attempt=1'),
+      line('12:40:22.000', 'auto location: relocation failed'), line('12:42:00.000', 'end')].join('\n')], 'app.log'), recording);
+    expect(app.events.find(event => event.kind === 'mapping-start')?.mapId).toBe('second-map');
+    const phases = phaseSegments(recording, app.events);
+    expect(phaseAt(phases, startNs + 23_000000000n)).toMatchObject({ mode: 'idle', mapId: 'second-map' });
+  });
+
   it('selects the new phase at an event boundary and the final phase at the end of a recording', () => {
     const phases = phaseSegments(recording, [{ kind: 'mapping-start', label: 'start', source: 'app.log:1', timeNs: startNs }, { kind: 'mapping-end', label: 'end', source: 'app.log:2', timeNs: startNs + 60_000000000n }]);
     expect(phaseAt(phases, startNs + 59_999999999n)?.mode).toBe('mapping');
@@ -52,6 +65,34 @@ describe('Smart application lifecycle', () => {
       line('12:40:10.000', 'CSlamLogic SetSlamCommandData mapping_task:START, map_id:2------'),
       line('12:42:00.000', 'end')].join('\n')], 'app.log'), recording);
     expect(app.events.find(event => event.kind === 'mapping-start')?.timeNs).toBe(startNs + 10_000000000n);
+  });
+});
+
+describe('automatic map selection', () => {
+  it('switches by lifecycle map ID and never falls back to an unrelated map', () => {
+    const maps: MapPackage[] = ['first', 'second'].map(name => ({ name, localization: null, obstacle: null, warnings: [] }));
+    const events: TimelineEvent[] = [
+      { timeNs: startNs, kind: 'localization-start', mapId: 'first', label: 'start', source: 'app.log:1' },
+      { timeNs: startNs + 20_000000000n, kind: 'localization-start', mapId: 'second', label: 'start', source: 'app.log:2' },
+      { timeNs: startNs + 40_000000000n, kind: 'mapping-start', mapId: 'missing', label: 'start', source: 'app.log:3' },
+    ];
+    const phases = phaseSegments(recording, events);
+    expect(mapForPhase(maps, phaseAt(phases, startNs))?.name).toBe('first');
+    expect(mapForPhase(maps, phaseAt(phases, startNs + 25_000000000n))?.name).toBe('second');
+    expect(mapForPhase(maps, phaseAt(phases, startNs + 45_000000000n))).toBeNull();
+    expect(mapForPhase(maps, null)).toBeNull();
+  });
+
+  it('shows a raster only with a current valid localization and hides it during mapping or lost/unlocalized states', () => {
+    const phase = phaseSegments(recording, [{ timeNs: startNs, kind: 'localization-start', mapId: 'a', label: 'start', source: 'app.log:1' }])[0];
+    const current = { pose: { position: [1, 2, 0], orientation: [0, 0, 0, 1] }, status: 0 } as LocalizationRecord;
+    expect(canShowMap(phase, current)).toBe(true);
+    expect(canShowMap({ ...phase, mode: 'mapping' }, current)).toBe(false);
+    expect(canShowMap({ ...phase, mode: 'idle' }, current)).toBe(false);
+    expect(canShowMap({ ...phase, mode: 'relocating' }, current)).toBe(false);
+    expect(canShowMap(phase, { ...current, status: -1 })).toBe(false);
+    expect(canShowMap(phase, { ...current, status: 2 })).toBe(false);
+    expect(canShowMap(phase, null)).toBe(false);
   });
 });
 
