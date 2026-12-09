@@ -83,11 +83,12 @@ describe('automatic map selection', () => {
     expect(mapForPhase(maps, null)).toBeNull();
   });
 
-  it('shows a raster only with a current valid localization and hides it during mapping or lost/unlocalized states', () => {
+  it('shows the completed raster during mapping with a matching optimized trajectory and hides it in unlocalized states', () => {
     const phase = phaseSegments(recording, [{ timeNs: startNs, kind: 'localization-start', mapId: 'a', label: 'start', source: 'app.log:1' }])[0];
     const current = { pose: { position: [1, 2, 0], orientation: [0, 0, 0, 1] }, status: 0 } as LocalizationRecord;
     expect(canShowMap(phase, current)).toBe(true);
     expect(canShowMap({ ...phase, mode: 'mapping' }, current)).toBe(false);
+    expect(canShowMap({ ...phase, mode: 'mapping' }, null, true)).toBe(true);
     expect(canShowMap({ ...phase, mode: 'idle' }, current)).toBe(false);
     expect(canShowMap({ ...phase, mode: 'relocating' }, current)).toBe(false);
     expect(canShowMap(phase, { ...current, status: -1 })).toBe(false);
