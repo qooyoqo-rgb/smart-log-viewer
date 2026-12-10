@@ -66,8 +66,14 @@ ROS 栅格地图支持 YAML 元数据和 P2、P5 PGM 或 PNG。图像行序、�
 
 建图回放阶段显示同名最终地图，叠加同名 pbstream 中截至当前时刻的优化节点轨迹，不模拟栅格地图的逐步生成。缺少真实建图轨迹时保留相对里程计参考，不与地图混用坐标。定位底图在有效定位阶段显示；未定位、重定位等待、定位丢失和过期定位位姿都隐藏底图。重定位失败事件结束当前定位尝试。独立轨迹开关继续控制建图和定位轨迹。
 
-## CPU / 内存 CSV 与地图诊断
+## CPU 模块 CSV、阶段统计与地图诊断
 
-自动读取 cpu_*.csv。头注释 `ncpu=N` 指定核心数（缺省 4）；列为 epoch_s、iso8601、pid、process_cpu_pct、process_mem_pct、rss_kb、vsz_kb、threads、system_cpu_pct。epoch_s 用十进制精确转换纳秒，与传感器时间比较，不额外叠加 app.log 文本时区偏移；保留同一整秒内的重复采样。process_cpu_pct 原值表示单核满载 100%，system_cpu_pct 乘以 N，纵轴显示 0–N×100%。RSS/VSZ 按 1024 换算 MiB；缺失内存字段保持不可用。进程切换、源文件切换及超过 2 秒的采样间隔断线。
+自动读取 `cpu_*.csv` 及 data/cpu 目录内的自定义 CSV 文件名。头注释 `ncpu=N` 指定核心数（缺省 4）；主列为 epoch_s、iso8601、pid、process_cpu_pct、process_mem_pct、rss_kb、vsz_kb、threads、system_cpu_pct。新版脚本追加 CCanBus_cpu_pct、CSerialPort.L_cpu_pct、CSerialPort.R_cpu_pct、Map_cpu_pct、Plan_cpu_pct、MotionControl_cpu_pct、ReverseCameraAI_cpu_pct、V4l2Camera_cpu_pct、PreProcessing_cpu_pct、PureLocal_cpu_pct、CartoMapping_cpu_pct、KeyManageHandle_cpu_pct、BangbangCloud_cpu_pct、LedController_cpu_pct、CloudDataFeed_cpu_pct、SmartOther_cpu_pct、other_cpu_pct；解析按列名发现模块，不依赖固定列顺序。包含 tid、thread_name、thread_cpu_pct 的伴随明细不当作进程采样重复加载。
+
+epoch_s 用十进制精确转换纳秒，与传感器时间比较，不额外叠加 app.log 文本时区偏移；保留同一整秒内的重复采样。process_cpu_pct 和模块 CPU 原值表示单核满载 100%，system_cpu_pct 乘以 N，纵轴显示 0–N×100%。进程切换、源文件切换及超过 2 秒的采样间隔断线。缺失和非有限值保持不可用，真实 0 保留。
+
+CPU 阶段独立于地图定位质量：程序启动后为 idle；mapping START/END 开关建图；load map/停止定位开关定位；重定位仍计入定位开启阶段；`COneClickRecallLogic start: goal=` 开始导航，`report result:`、`onHalted`、`exit:`、`get nav failed`、`add nav path failed`、`navigation failed` 结束导航，拒绝导航请求不算开始。导航包含规划，正常结束恢复定位；停止定位、开始建图和新程序启动会清除导航状态。阶段优先级为导航 > 定位，建图独立；不从速度或定位置信度猜测导航。
+
+按采样时间将 CPU 行分配到左闭右开的阶段，录制终点归末段；继承录制开始前的明确事件。各单元格只统计该模块有限的已记录采样，显示算术平均或最大值，不跨缺口补采样、不将缺失值记成 0。统计完整录制，曲线缩放不影响表格。旧版日志只提供应用/系统总计。CPU 内存字段仍解析保留，CPU 分析页专注显示 CPU。
 
 地图雷达按扫描帧时间获取当前阶段的轨迹位姿，应用 sensor→BASE_LINK→map 变换；未来帧、超过 1 秒的旧帧、跨会话与跨地图帧不投影。置信度图直接读取 localization.scan_match_score，保留有限原值和缺失间隔。CPU CSV 用于网页诊断，标准 ROS 2 导出话题保持原有兼容格式。

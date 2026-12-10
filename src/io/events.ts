@@ -1,8 +1,8 @@
 import type { AppLog, Recording, TimelineEvent, TimelineEventKind, TimelinePhase } from '../domain';
 import { atSeconds } from '../lib/time';
 
-const eventLabels: Partial<Record<TimelineEventKind, string>> = { 'mapping-start': '开始建图', 'mapping-end': '结束建图', relocalization: '重定位', 'localization-start': '定位中', 'localization-stop': '未定位' };
-const aliases: Record<string, TimelineEventKind> = { mapping_start: 'mapping-start', mapping_end: 'mapping-end', relocalization_request: 'relocalization', localization_start: 'localization-start', localization_stop: 'localization-stop' };
+const eventLabels: Partial<Record<TimelineEventKind, string>> = { 'mapping-start': '开始建图', 'mapping-end': '结束建图', relocalization: '重定位', 'localization-start': '定位中', 'localization-stop': '未定位', 'navigation-start': '开始导航', 'navigation-end': '结束导航' };
+const aliases: Record<string, TimelineEventKind> = { mapping_start: 'mapping-start', mapping_end: 'mapping-end', relocalization_request: 'relocalization', localization_start: 'localization-start', localization_stop: 'localization-stop', navigation_start: 'navigation-start', navigation_end: 'navigation-end' };
 
 function secondsToNs(value: string): bigint {
   if (!/^\d+(?:\.\d+)?$/.test(value)) throw new Error('事件时间必须是非负的十进制秒数。');
@@ -85,6 +85,8 @@ export async function readAppLog(file: File, recording: Pick<Recording, 'startNs
     else if (load) kind = 'localization-start';
     else if (/auto location: relocation failed/.test(line)) kind = 'localization-stop';
     else if (/auto location: stopped, localization switch set false|localizationState \S+ -> OFF/.test(line)) kind = 'localization-stop';
+    else if (/COneClickRecallLogic start: goal=/.test(line)) kind = 'navigation-start';
+    else if (/COneClickRecallLogic (?:report result:|onHalted|exit:|get nav failed|add nav path failed|navigation failed)/.test(line)) kind = 'navigation-end';
     else if (/Starting.*mapping|开始建图/i.test(line)) kind = 'mapping-start';
     else if (/结束建图/.test(line)) kind = 'mapping-end';
     if (kind) block.events.push({ timeNs: stamp ? secondsToNs(stamp[1]) : time, kind,

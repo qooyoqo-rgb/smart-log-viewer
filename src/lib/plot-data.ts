@@ -5,6 +5,29 @@ import { lowerBound, secondsBetween } from './time';
 export type PlotPage = 'imu' | 'odom';
 export type PlotColor = '--plot-x' | '--plot-y' | '--plot-z';
 export type ScalarArray = Readonly<Float64Array>;
+export type PlotTone = 'idle' | 'mapping' | 'localization' | 'navigation' | 'unknown';
+export type PlotBand = { start: number; end: number; label: string; tone: PlotTone };
+export type PlotMarker = { seconds: number; label: string; tone: PlotTone; detail?: string };
+
+export function layoutPlotMarkers(markers: readonly PlotMarker[], window: readonly [number, number], width: number) {
+  const groups: { left: number; lane: number; width: number; markers: PlotMarker[] }[] = [];
+  const ends = [-Infinity, -Infinity];
+  const tagWidth = Math.min(104, Math.max(1, width));
+  for (const marker of markers) {
+    if (marker.seconds < window[0] || marker.seconds > window[1]) continue;
+    const x = (marker.seconds - window[0]) / Math.max(0.000001, window[1] - window[0]) * width;
+    const left = Math.max(0, Math.min(width - tagWidth, x - tagWidth / 2));
+    const lane = ends.findIndex(end => end + 4 <= left);
+    if (lane < 0) {
+      // Keep dense transitions readable; all members remain in the tooltip and event list.
+      groups[groups.length - 1].markers.push(marker);
+    } else {
+      groups.push({ left, lane, width: tagWidth, markers: [marker] });
+      ends[lane] = left + tagWidth;
+    }
+  }
+  return groups;
+}
 export type PlotSeries = {
   readonly id: string;
   readonly label: string;
@@ -20,6 +43,8 @@ export type PlotData = {
   readonly times: ScalarArray;
   readonly series: readonly PlotSeries[];
   readonly yRange?: readonly [number, number];
+  readonly bands?: readonly PlotBand[];
+  readonly markers?: readonly PlotMarker[];
 };
 type SeriesDefinition<T> = Omit<PlotSeries, 'values'> & { readonly read: (record: T) => number };
 type PlotDefinition<T> = {

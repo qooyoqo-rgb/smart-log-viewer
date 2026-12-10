@@ -4,4 +4,7 @@
 [2026-12-08 01:30:28.000] [LOGIC] [info] [demo.cpp:1] CSlamLogic SetSlamCommandData mapping_task:END, map_id:warehouse------
 [2026-12-08 01:30:31.000] [LOGIC] [info] [demo.cpp:1] auto location: load map warehouse, attempt=1
 [2026-12-08 01:30:32.000] [LOGIC] [info] [demo.cpp:1] Relocalization initial pose: relocalization_timestamp=1796693432.000
+[2026-12-08 01:30:48.000] [LOGIC] [info] [demo.cpp:1] COneClickRecallLogic start: goal=(4, 3, 0)
+[2026-12-08 01:31:11.000] [LOGIC] [info] [demo.cpp:1] COneClickRecallLogic report result: state=2, err=0
+[2026-12-08 01:31:22.000] [LOGIC] [info] [demo.cpp:1] auto location: stopped, localization switch set false
 [2026-12-08 01:31:30.000] [LOGIC] [info] [demo.cpp:1] End of synthetic recording

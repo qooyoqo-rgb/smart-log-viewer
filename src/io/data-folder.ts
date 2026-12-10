@@ -5,6 +5,6 @@ export function classifyDataFiles(files: readonly File[]): { sensors: File[]; ap
     sensors: files.filter(file => /^(?:record(?:_\d{8}_\d{6}(?:_\d+)?)?\.log|segment_\d+\.(?:log|sensorlog))$|\.sensorlog$/i.test(file.name)),
     app: apps[0] ?? null,
     maps: files.filter(file => /\.(?:ya?ml|pgm|png|pbstream)$/i.test(file.name)),
-    cpu: files.filter(file => /^cpu(?:_.*)?\.csv$/i.test(file.name)),
+    cpu: files.filter(file => /^cpu(?:_.*)?\.csv$/i.test(file.name) || /(?:^|\/)cpu\/[^/]+\.csv$/i.test(file.webkitRelativePath)),
   };
 }

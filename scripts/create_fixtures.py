@@ -160,20 +160,34 @@ def main():
                  (28, 'CSlamLogic SetSlamCommandData mapping_task:END, map_id:warehouse------'),
                  (31, 'auto location: load map warehouse, attempt=1'),
                  (32, f'Relocalization initial pose: relocalization_timestamp={start_ns // 1000000000 + 32}.000'),
+                 (48, 'COneClickRecallLogic start: goal=(4, 3, 0)'),
+                 (71, 'COneClickRecallLogic report result: state=2, err=0'),
+                 (82, 'auto location: stopped, localization switch set false'),
                  (90, 'End of synthetic recording')]
     (root / 'app.log').write_text(''.join(
         f'[{(clock + timedelta(seconds=t)).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]}] [LOGIC] [info] [demo.cpp:1] {message}\n'
         for t, message in lifecycle))
+    modules = ['CCanBus', 'CSerialPort.L', 'CSerialPort.R', 'Map', 'Plan', 'MotionControl',
+               'ReverseCameraAI', 'V4l2Camera', 'PreProcessing', 'PureLocal', 'CartoMapping',
+               'KeyManageHandle', 'BangbangCloud', 'LedController', 'CloudDataFeed', 'SmartOther', 'other']
     with (root / 'cpu_demo.csv').open('w') as output:
         output.write('# proc=wheelchair_application, interval_s=0.5, ncpu=4, host=synthetic-demo\n')
-        output.write('epoch_s,iso8601,pid,process_cpu_pct,process_mem_pct,rss_kb,vsz_kb,threads,system_cpu_pct\n')
+        output.write('# CPU: process/thread 100% = one core; system 100% = all cores. Memory: KiB, process-wide.\n')
+        output.write('epoch_s,iso8601,pid,process_cpu_pct,process_mem_pct,rss_kb,vsz_kb,threads,system_cpu_pct,' + ','.join(name + '_cpu_pct' for name in modules) + '\n')
         for step in range(181):
             t = step / 2
-            process = 120 + 40 * math.sin(t / 9) + 170 * math.exp(-((t - 48) / 3) ** 2)
-            system = (process + 35 + 10 * math.sin(t / 7)) / 4
+            mapping = 8 <= t < 28
+            localization = 31 <= t < 82
+            navigation = 48 <= t < 71
+            usage = [1.2, 2.5, 2.4, 4 + 3 * mapping, 2 + 22 * navigation, 3 + 9 * navigation,
+                     0, 0, 25 + 7 * math.sin(t / 8), 65 * localization, 155 * mapping,
+                     .4, 1.1, .3, .7, 2.2, 8]
+            usage = [max(0, number * (1 + .14 * math.sin(t * 1.7 + index))) for index, number in enumerate(usage)]
+            process = sum(usage) + 1.5
+            system = (process + 25 + 8 * math.sin(t / 7)) / 4
             rss = (64 + 2.5 * t) * 1024
             stamp = f'{start_ns // 1000000000 + step // 2}.{5 if step % 2 else 0}'
-            output.write(f'{stamp},{(clock + timedelta(seconds=t)).isoformat()},1234,{process:.3f},{rss / 1024 / 4096 * 100:.3f},{rss:.0f},{(2000 + t) * 1024:.0f},40,{system:.3f}\n')
+            output.write(f'{stamp},{(clock + timedelta(seconds=t)).isoformat()},1234,{process:.3f},{rss / 1024 / 4096 * 100:.3f},{rss:.0f},{(2000 + t) * 1024:.0f},40,{system:.3f},' + ','.join(f'{number:.3f}' for number in usage) + '\n')
     print(f'Created synthetic demo with {len(records)} records in {root}')
 
 

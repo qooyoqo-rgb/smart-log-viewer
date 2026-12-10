@@ -21,9 +21,6 @@ export function buildCpuPlots(cpu: CpuLog, origin: bigint): PlotData[] {
   });
   return [
     { id: 'cpu-usage', title: 'CPU 使用率', unit: '%', derived: false, times, yRange: [0, cpu.cores * 100], series: [series('processCpu', '进程 CPU', '--plot-x'), series('systemCpu', '系统 CPU（按核累加）', '--plot-y')] },
-    { id: 'cpu-rss', title: '物理内存 RSS', unit: 'MiB', derived: false, times, series: [series('rssMiB', '进程常驻内存 RSS', '--plot-z')] },
-    { id: 'cpu-memory-percent', title: '内存占用比例', unit: '%', derived: false, times, yRange: [0, 100], series: [series('memoryPercent', '进程占总物理内存', '--plot-x')] },
-    { id: 'cpu-virtual', title: '虚拟内存 VSZ', unit: 'MiB', derived: false, times, series: [series('virtualMiB', '进程虚拟地址空间 VSZ', '--plot-y')] },
   ];
 }
 

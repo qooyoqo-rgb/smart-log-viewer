@@ -37,8 +37,8 @@ describe('resource CSV time and CPU conventions', () => {
   });
 
   it('breaks resource curves at process restarts and missing intervals', () => {
-    const sample = (second: number, pid: number): CpuSample => ({ timeNs: origin + BigInt(second) * 1000000000n, pid, source: 'cpu.csv', cores: 4, processCpu: 200, systemCpu: 240, rssMiB: 100, virtualMiB: 2000, memoryPercent: 2.4 });
-    const plots = buildCpuPlots({ samples: [sample(0, 1), sample(1, 2), sample(8, 2)], sources: ['cpu.csv'], cores: 4, warnings: [] }, origin);
+    const sample = (second: number, pid: number): CpuSample => ({ timeNs: origin + BigInt(second) * 1000000000n, pid, source: 'cpu.csv', cores: 4, processCpu: 200, systemCpu: 240, rssMiB: 100, virtualMiB: 2000, memoryPercent: 2.4, moduleCpu: {} });
+    const plots = buildCpuPlots({ samples: [sample(0, 1), sample(1, 2), sample(8, 2)], sources: ['cpu.csv'], cores: 4, modules: [], warnings: [] }, origin);
     expect([...plots[0].series[0].values]).toEqual([200, NaN, 200, NaN, 200]);
   });
 });

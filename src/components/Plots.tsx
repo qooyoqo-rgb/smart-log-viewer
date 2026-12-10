@@ -2,7 +2,7 @@ import { Activity, Crosshair, Eye, EyeOff, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent } from 'react';
 import type { Recording, Theme } from '../domain';
-import { buildPlotData, minMaxBuckets, nearestPlotIndex, zoomPlotWindow } from '../lib/plot-data';
+import { buildPlotData, layoutPlotMarkers, minMaxBuckets, nearestPlotIndex, zoomPlotWindow } from '../lib/plot-data';
 import type { PlotData, PlotPage } from '../lib/plot-data';
 import { formatTime, secondsBetween } from '../lib/time';
 import './plots.css';
@@ -36,7 +36,8 @@ function axisLabel(value: number): string {
 }
 
 export function PlotChart({ plot, duration, currentSeconds, window, onWindowChange, onSeek, theme, follow, onFollowChange, compact = false }: ChartProps) {
-  const INSET = compact ? { left: 48, right: 12, top: 12, bottom: 28 } : DEFAULT_INSET;
+  const annotated = !!plot.markers?.length || !!plot.bands?.length;
+  const INSET = plot.markers?.length ? { ...DEFAULT_INSET, top: 64 } : compact ? { left: 48, right: 12, top: 12, bottom: 28 } : DEFAULT_INSET;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0, dpr: 1 });
@@ -51,6 +52,7 @@ export function PlotChart({ plot, duration, currentSeconds, window, onWindowChan
   const overlapsData = plot.times.length > 0 && plot.times[0] <= window[1] && plot.times[plot.times.length - 1] >= window[0];
   const hasValues = overlapsData && renderedSeries.some(series => series.points.some(point => Number.isFinite(point.value)));
   const hoverIndex = hover ? nearestPlotIndex(plot.times, hover.seconds) : -1;
+  const markerGroups = useMemo(() => layoutPlotMarkers(plot.markers ?? [], window, graphWidth), [plot.markers, window, graphWidth]);
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -121,6 +123,14 @@ export function PlotChart({ plot, duration, currentSeconds, window, onWindowChan
     const yFor = (value: number) => INSET.top + (max - value) / (max - min) * graphHeight;
     context.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
     context.lineWidth = 1;
+    for (const band of plot.bands ?? []) {
+      if (band.end <= window[0] || band.start >= window[1]) continue;
+      context.fillStyle = styles.getPropertyValue(`--phase-${band.tone}`).trim();
+      context.globalAlpha = 0.12;
+      const left = xFor(Math.max(window[0], band.start));
+      context.fillRect(left, INSET.top, xFor(Math.min(window[1], band.end)) - left, graphHeight);
+    }
+    context.globalAlpha = 1;
     for (let tick = 0; tick <= 4; tick++) {
       const fraction = tick / 4;
       const y = INSET.top + fraction * graphHeight;
@@ -153,6 +163,18 @@ export function PlotChart({ plot, duration, currentSeconds, window, onWindowChan
     context.beginPath();
     context.rect(INSET.left, INSET.top, graphWidth, graphHeight);
     context.clip();
+    for (const marker of plot.markers ?? []) {
+      if (marker.seconds < window[0] || marker.seconds > window[1]) continue;
+      context.strokeStyle = styles.getPropertyValue(`--phase-${marker.tone}`).trim();
+      context.globalAlpha = 0.55;
+      context.setLineDash([3, 4]);
+      context.beginPath();
+      context.moveTo(xFor(marker.seconds), INSET.top);
+      context.lineTo(xFor(marker.seconds), INSET.top + graphHeight);
+      context.stroke();
+    }
+    context.globalAlpha = 1;
+    context.setLineDash([]);
     for (const series of renderedSeries) {
       context.strokeStyle = styles.getPropertyValue(series.color).trim();
       context.fillStyle = context.strokeStyle;
@@ -209,7 +231,7 @@ export function PlotChart({ plot, duration, currentSeconds, window, onWindowChan
       }
     }
     context.restore();
-  }, [currentSeconds, graphHeight, graphWidth, hover, hoverIndex, plot.times, renderedSeries, size, span, theme, window]);
+  }, [currentSeconds, graphHeight, graphWidth, hover, hoverIndex, plot, renderedSeries, size, span, theme, window]);
 
   const pointerPosition = (event: PointerEvent<HTMLCanvasElement>): Hover | null => {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -219,7 +241,15 @@ export function PlotChart({ plot, duration, currentSeconds, window, onWindowChan
     return { x, y, seconds: window[0] + (x - INSET.left) / graphWidth * span };
   };
 
-  return <section className={`plot-card${compact ? ' plot-compact' : ''}`} aria-label={`${plot.title}图表`}>
+  const legend = (<div className="plot-legend" aria-label="数据序列">
+        {plot.series.map(series => <button key={series.id} type="button" className={`plot-legend-item${hidden.has(series.id) ? ' is-hidden' : ''}`} style={{ '--series-color': `var(${series.color})` } as CSSProperties} aria-pressed={!hidden.has(series.id)} aria-label={`${hidden.has(series.id) ? '显示' : '隐藏'} ${series.path}`} title={`${hidden.has(series.id) ? '显示' : '隐藏'} ${series.path}`} onClick={() => setHidden(previous => {
+          const next = new Set(previous);
+          if (next.has(series.id)) next.delete(series.id); else next.add(series.id);
+          return next;
+        })}><span className="plot-legend-line" /><span>{series.path}</span>{hidden.has(series.id) ? <EyeOff size={16} /> : <Eye size={16} />}</button>)}
+      </div>);
+
+  return <section className={`plot-card${compact ? ' plot-compact' : ''}${annotated ? ' plot-annotated' : ''}`} aria-label={`${plot.title}图表`}>
     <header className="plot-toolbar">
       <span className="plot-heading"><Activity size={16} aria-hidden="true" /><strong title={plot.title}>{plot.title}</strong><span className="plot-unit">{plot.unit}</span>{plot.derived && <span className="plot-derived" title="由记录的姿态四元数计算">四元数派生</span>}</span>
       <span className="plot-tools">
@@ -234,19 +264,20 @@ export function PlotChart({ plot, duration, currentSeconds, window, onWindowChan
         const y = event.clientY - bounds.top;
         if (x >= INSET.left && x <= size.width - INSET.right && y >= INSET.top && y <= size.height - INSET.bottom) onSeek(Math.max(0, Math.min(duration, window[0] + (x - INSET.left) / graphWidth * span)));
       }} />
-      <div className="plot-legend" aria-label="数据序列">
-        {plot.series.map(series => <button key={series.id} type="button" className={`plot-legend-item${hidden.has(series.id) ? ' is-hidden' : ''}`} style={{ '--series-color': `var(${series.color})` } as CSSProperties} aria-pressed={!hidden.has(series.id)} aria-label={`${hidden.has(series.id) ? '显示' : '隐藏'} ${series.path}`} title={`${hidden.has(series.id) ? '显示' : '隐藏'} ${series.path}`} onClick={() => setHidden(previous => {
-          const next = new Set(previous);
-          if (next.has(series.id)) next.delete(series.id); else next.add(series.id);
-          return next;
-        })}><span className="plot-legend-line" /><span>{series.path}</span>{hidden.has(series.id) ? <EyeOff size={16} /> : <Eye size={16} />}</button>)}
-      </div>
+      {markerGroups.map((group, index) => <button key={index} type="button" className="plot-event-tag"
+        style={{ left: INSET.left + group.left, top: 5 + group.lane * 25, width: group.width, '--event-color': `var(--phase-${group.markers[0].tone})` } as CSSProperties}
+        title={group.markers.map(marker => `${formatTime(marker.seconds, true)} ${marker.label}\n${marker.detail ?? ''}`).join('\n\n')}
+        aria-label={group.markers.map(marker => `${marker.label} ${formatTime(marker.seconds, true)}`).join('，')}
+        onClick={() => onSeek(group.markers[0].seconds)}>{group.markers[0].label}{group.markers.length > 1 ? ` +${group.markers.length - 1}` : ''}</button>)}
+      {!annotated && legend}
       {!hasValues && <div className="plot-empty">{hidden.size === plot.series.length ? '所有序列已隐藏' : plot.times.length ? '此时间范围无可用数据' : '记录中没有该传感器数据'}</div>}
       {hover && hoverIndex >= 0 && <div className="plot-tooltip" style={{ left: Math.max(INSET.left, Math.min(hover.x + 14, size.width - Math.min(350, size.width - 80) - 12)), top: hover.y > size.height / 2 ? 14 : undefined, bottom: hover.y > size.height / 2 ? undefined : 42 }}>
         <div className="plot-tooltip-time">{formatTime(plot.times[hoverIndex], true)}<span>t = {plot.times[hoverIndex].toFixed(6)} s</span></div>
+        {plot.bands?.filter(band => hover.seconds >= band.start && hover.seconds < band.end).map((band, index) => <div key={index} className="plot-tooltip-phase">阶段：{band.label}</div>)}
         {plot.series.filter(series => !hidden.has(series.id)).map(series => <div className="plot-tooltip-row" key={series.id} style={{ color: `var(${series.color})` }}><span title={series.path}>{series.path}</span><strong>{scalarLabel(series.values[hoverIndex])}<small>{Number.isFinite(series.values[hoverIndex]) ? plot.unit : ''}</small></strong></div>)}
       </div>}
     </div>
+    {annotated && <div className="plot-annotated-legend">{legend}</div>}
   </section>;
 }
 
