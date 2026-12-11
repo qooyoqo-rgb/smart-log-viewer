@@ -180,10 +180,30 @@ describe('exact normalized records', () => {
     const recording = await indexRecording(files);
     expect(recording.counts.cloud).toBe(7);
     expect(recording.scans.right).toHaveLength(1);
+    expect(recording.scans.undistorted).toHaveLength(1);
+    expect(recording.scans.left).toHaveLength(0);
+    const merged = await readScanFrame(files, recording.scans.undistorted[0].ref);
+    expect(merged).toMatchObject({ sensorId: 'fused_undistorted_point_cloud', frameId: 'BASE_LINK', timeNs });
+    expect([...merged.points]).toEqual([5, 6, 7]);
     const frame = await readScanFrame(files, recording.scans.right[0].ref);
     expect([...frame.points]).toEqual([1, 2, 3]);
     expect([...frame.relativeTimes]).toEqual([-0.125]);
     expect(Object.keys(recording).some(key => key === 'clouds')).toBe(false);
+  });
+  it('indexes a cloud-only recording in time order with lazy references across segments', async () => {
+    const make = (offset: bigint) => raw({ sensor_id: 'fused_undistorted_point_cloud', frame_id: 'BASE_LINK', timed_point_cloud: { timestamp: (BigInt(ticks) + offset).toString(), point_data: [{ position: { x: 1, y: 2, z: 0 }, time: 0 }] } });
+    const files = [file([framed(make(1000n))], 'segment_1.sensorlog'), file([framed(make(0n))], 'segment_2.sensorlog')];
+    const recording = await indexRecording(files);
+    expect(recording.scans.undistorted.map(frame => frame.timeNs)).toEqual([timeNs, timeNs + 100000n]);
+    expect(recording.scans.left).toHaveLength(0);
+    expect(recording.scans.right).toHaveLength(0);
+    expect(Object.isFrozen(recording.scans.undistorted)).toBe(true);
+    for (const indexed of recording.scans.undistorted) {
+      const frame = await readScanFrame(files, indexed.ref);
+      expect(frame.timeNs).toBe(indexed.timeNs);
+      expect([...frame.points]).toEqual([1, 2, 0]);
+      expect([...frame.relativeTimes]).toEqual([0]);
+    }
   });
   it('uses the provided file order for iteration and lazy references', async () => {
     const files = [file([framed(imu())], 'segment_2.sensorlog'), file([framed(imu())], 'segment_1.sensorlog')];

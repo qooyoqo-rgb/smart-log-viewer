@@ -11,7 +11,7 @@ function recording(imu: ImuRecord[] = [], odom: OdomRecord[] = []): Recording {
   return {
     files: [], startNs: origin, endNs: origin + 10_000_000_000n, recordCount: imu.length + odom.length,
     counts: {}, warnings: [], imu, odom, localization: [], wheel: [], staticTransforms: [],
-    scans: { left: [], right: [] }, events: [],
+    scans: { left: [], right: [], undistorted: [] }, events: [],
   };
 }
 

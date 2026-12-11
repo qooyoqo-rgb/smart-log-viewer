@@ -82,3 +82,5 @@ npm run preview
 推送到 `main` 会通过 GitHub Actions 运行测试、构建并自动发布。仓库 Pages 的发布来源需设置为 **GitHub Actions**。详见 [部署说明](docs/DEPLOYMENT.md)。
 
 运行验证使用 `npm test -- --maxWorkers=2`。真实输入与输出的验证方法见 [验证记录](docs/VERIFICATION.md)。格式与限制见 [数据格式](docs/FORMATS.md)。
+
+去畸变合并点云通过传感器日志中的 `fused_undistorted_point_cloud` 导入，雷达和地图页面用蓝色独立显示，可单独开关。缺帧超过 1 秒时隐藏旧帧。该点云已经补偿到参考时刻，按其记录坐标系变换，不会再次按原始雷达外参转换。ROS 2 bag 导出保留为同名 PointCloud2 话题。

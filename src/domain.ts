@@ -29,12 +29,14 @@ export type TrajectoryPoint = { timeNs: bigint; pose: Pose; trajectoryId: number
 export type MappingTrajectory = { mapId: string; source: string; points: TrajectoryPoint[] };
 export type SessionContext = { appLog: AppLog; mapping: MappingTrajectory[] };
 export type SourceFile = { name: string; size: number; relativePath: string };
+export type ScanChannel = 'left' | 'right' | 'undistorted';
+export type CurrentScans = Record<ScanChannel, ScanFrame | null>;
 export type Recording = {
   files: SourceFile[]; startNs: bigint; endNs: bigint; recordCount: number;
   counts: Record<string, number>; warnings: string[];
   imu: ImuRecord[]; odom: OdomRecord[]; localization: LocalizationRecord[];
   wheel: WheelRecord[]; staticTransforms: StaticRecord[];
-  scans: { left: ScanIndex[]; right: ScanIndex[] };
+  scans: Record<ScanChannel, ScanIndex[]>;
   events: TimelineEvent[];
 };
 export type Progress = { phase: string; done: number; total: number; detail?: string };

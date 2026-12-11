@@ -6,7 +6,7 @@ import { findTransform, transformPoint, yawOf } from '../src/lib/geometry';
 import { formatTimestamp, sampleAt, secondsBetween } from '../src/lib/time';
 
 const startNs = 1_796_693_400_000_000_000n;
-const recording: Recording = { files: [], startNs, endNs: startNs + 90_000_000_000n, recordCount: 0, counts: {}, warnings: [], imu: [], odom: [], localization: [], wheel: [], staticTransforms: [], scans: { left: [], right: [] }, events: [] };
+const recording: Recording = { files: [], startNs, endNs: startNs + 90_000_000_000n, recordCount: 0, counts: {}, warnings: [], imu: [], odom: [], localization: [], wheel: [], staticTransforms: [], scans: { left: [], right: [], undistorted: [] }, events: [] };
 
 describe('shared exact time and sensor geometry', () => {
   it('shows the calibrated app.log clock without changing the sensor timestamp', () => {

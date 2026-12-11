@@ -286,7 +286,7 @@ export async function indexRecording(files: readonly File[], options: JobOptions
   const recording: Recording = {
     files: files.map(file => Object.freeze({ name: file.name, size: file.size, relativePath: pathOf(file) })),
     startNs: 0n, endNs: 0n, recordCount: 0, counts: {}, warnings: [], imu: [], odom: [],
-    localization: [], wheel: [], staticTransforms: [], scans: { left: [], right: [] }, events: [],
+    localization: [], wheel: [], staticTransforms: [], scans: { left: [], right: [], undistorted: [] }, events: [],
   };
   const segments = new Set<number>();
   let lastStatus: number | undefined, lastStatusSession: string | undefined;
@@ -323,14 +323,14 @@ export async function indexRecording(files: readonly File[], options: JobOptions
         break;
       case 'lidar':
       case 'cloud': {
-        const side = record.sensorId === 'left_laser' ? 'left' : record.sensorId === 'right_laser' ? 'right' : null;
+        const side = record.sensorId === 'left_laser' ? 'left' : record.sensorId === 'right_laser' ? 'right' : record.kind === 'cloud' && record.sensorId === 'fused_undistorted_point_cloud' ? 'undistorted' : null;
         if (side) recording.scans[side].push(Object.freeze({ timeNs: record.timeNs, ref, sensorId: record.sensorId, frameId: record.frameId, pointCount: record.kind === 'lidar' ? record.ranges.length : record.points.length / 3 }));
         break;
       }
     }
     if (record.kind !== 'lidar' && record.kind !== 'cloud') freezeRecord(record);
   }
-  const timedArrays = [recording.imu, recording.odom, recording.localization, recording.wheel, recording.staticTransforms, recording.scans.left, recording.scans.right, recording.events];
+  const timedArrays = [recording.imu, recording.odom, recording.localization, recording.wheel, recording.staticTransforms, recording.scans.left, recording.scans.right, recording.scans.undistorted, recording.events];
   for (const values of timedArrays) {
     values.sort((a, b) => compareBigInt(a.timeNs, b.timeNs));
     Object.freeze(values);

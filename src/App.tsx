@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Cpu, ArrowDownToLine, CarFront, Check, ChevronDown, CircleHelp, FileText, Folder, FolderOpen, Layers2, LoaderCircle, Map as MapIcon, Moon, Settings2, Sun, Upload, X, Radar, ShieldCheck } from 'lucide-react';
-import type { CpuLog, AppLog, BagExportSettings, MapChoice, MapPackage, MappingTrajectory, Page, Progress, Recording, RobotConfig, ScanFrame, Theme } from './domain';
+import type { CurrentScans, CpuLog, AppLog, BagExportSettings, MapChoice, MapPackage, MappingTrajectory, Page, Progress, Recording, RobotConfig, Theme } from './domain';
 import { RecordingClient } from './lib/worker-client';
 import { atSeconds, formatBytes, formatTime, formatTimestamp, sampleAt, secondsBetween } from './lib/time';
 import { DEFAULT_ROBOT_CONFIG, parseRobotConfig, readMapFolder, readMapCollection } from './io/maps';
@@ -39,7 +39,7 @@ export function App() {
   const [maps, setMaps] = useState<MapPackage[]>([]);
   const [mapChoice, setMapChoice] = useState<MapChoice>('localization');
   const [robot, setRobot] = useState<RobotConfig>(DEFAULT_ROBOT_CONFIG);
-  const [scans, setScans] = useState<{ left: ScanFrame | null; right: ScanFrame | null }>({ left: null, right: null });
+  const [scans, setScans] = useState<CurrentScans>({ left: null, right: null, undistorted: null });
   const [appLog, setAppLog] = useState<AppLog | null>(null);
   const [appName, setAppName] = useState('');
   const appFile = useRef<File | null>(null);
@@ -114,15 +114,16 @@ export function App() {
 
   const leftIndex = recording ? sampleAt(recording.scans.left, timeNs) : null;
   const rightIndex = recording ? sampleAt(recording.scans.right, timeNs) : null;
+  const undistortedIndex = recording ? sampleAt(recording.scans.undistorted, timeNs) : null;
   useEffect(() => {
     if (!client.current || !recording || (page !== 'lidar' && page !== 'map')) return;
     let cancelled = false;
     const active = client.current;
-    Promise.all([leftIndex ? active.scan(leftIndex.ref) : null, rightIndex ? active.scan(rightIndex.ref) : null]).then(([left, right]) => { if (!cancelled) setScans({ left, right }); }).catch(error => { if (!cancelled) setNotice({ kind: 'error', text: String(error.message ?? error) }); });
+    Promise.all([leftIndex ? active.scan(leftIndex.ref) : null, rightIndex ? active.scan(rightIndex.ref) : null, undistortedIndex ? active.scan(undistortedIndex.ref) : null]).then(([left, right, undistorted]) => { if (!cancelled) setScans({ left, right, undistorted }); }).catch(error => { if (!cancelled) setNotice({ kind: 'error', text: String(error.message ?? error) }); });
     return () => { cancelled = true; };
-  }, [leftIndex?.ref.offset, leftIndex?.ref.fileIndex, rightIndex?.ref.offset, rightIndex?.ref.fileIndex, recording, page]);
+  }, [leftIndex?.ref.offset, leftIndex?.ref.fileIndex, rightIndex?.ref.offset, rightIndex?.ref.fileIndex, undistortedIndex?.ref.offset, undistortedIndex?.ref.fileIndex, recording, page]);
 
-  const frameTimes = useMemo(() => recording ? [...recording.scans.left, ...recording.scans.right, ...(!recording.scans.left.length && !recording.scans.right.length ? recording.odom.length ? recording.odom : recording.imu : [])].map(item => item.timeNs).sort((a, b) => a < b ? -1 : a > b ? 1 : 0) : [], [recording]);
+  const frameTimes = useMemo(() => recording ? [...recording.scans.left, ...recording.scans.right, ...recording.scans.undistorted, ...(!recording.scans.left.length && !recording.scans.right.length && !recording.scans.undistorted.length ? recording.odom.length ? recording.odom : recording.imu : [])].map(item => item.timeNs).sort((a, b) => a < b ? -1 : a > b ? 1 : 0) : [], [recording]);
   function step(direction: number) {
     if (!readyRecording) return;
     setPlaying(false);
@@ -159,7 +160,7 @@ export function App() {
       const result = await candidate.open(files, value => { if (generation === importGeneration.current) setProgress(value); });
       if (generation !== importGeneration.current) { candidate.close(); return null; }
       client.current?.close(); client.current = candidate; pendingClient.current = null;
-      setRecording(result); playhead.current = 0; setSeconds(0); setScans({ left: null, right: null }); setAppLog(null); setCpu(null); setIsDemo(demo);
+      setRecording(result); playhead.current = 0; setSeconds(0); setScans({ left: null, right: null, undistorted: null }); setAppLog(null); setCpu(null); setIsDemo(demo);
       setChartWindow([0, Math.max(.001, Math.min(20, secondsBetween(result.endNs, result.startNs)))]); setChartFollow(true);
       if (result.warnings.length) setNotice({ kind: 'success', text: `已导入 ${result.recordCount.toLocaleString()} 条记录，另有 ${result.warnings.length} 条数据提示。点击数据详情查看。` });
       return result;

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, Eye, EyeOff, Maximize, Minus, Plus, RectangleHorizontal, RotateCcw, Info, Map as MapIcon } from 'lucide-react';
-import type { MapChoice, MapPackage, MappingTrajectory, Pose, Recording, RobotConfig, ScanFrame, Theme, TimelinePhase } from '../domain';
+import type { CurrentScans, ScanChannel, MapChoice, MapPackage, MappingTrajectory, Pose, Recording, RobotConfig, ScanFrame, Theme, TimelinePhase } from '../domain';
 import { findTransform, transformPoint, transformsAt, yawOf } from '../lib/geometry';
 import { formatTimestamp, secondsBetween } from '../lib/time';
 
@@ -9,9 +9,12 @@ import { canShowMap } from '../lib/session-map';
 import { ConfidencePlot } from './ConfidencePlot';
 import { phaseAt } from '../io/events';
 
-type Props = { page: 'lidar' | 'map'; recording: Recording; timeNs: bigint; scans: { left: ScanFrame | null; right: ScanFrame | null }; robot: RobotConfig; maps: MapPackage | null; mapChoice: MapChoice; onMapChoice: (choice: MapChoice) => void; theme: Theme; phases: TimelinePhase[]; mapping: MappingTrajectory[]; logOffsetNs?: bigint; onSeek: (seconds: number) => void };
+type Props = { page: 'lidar' | 'map'; recording: Recording; timeNs: bigint; scans: CurrentScans; robot: RobotConfig; maps: MapPackage | null; mapChoice: MapChoice; onMapChoice: (choice: MapChoice) => void; theme: Theme; phases: TimelinePhase[]; mapping: MappingTrajectory[]; logOffsetNs?: bigint; onSeek: (seconds: number) => void };
 type Camera = { x: number; y: number; scale: number };
-const scanColors = { left: '#ff615e', right: '#39d78c' };
+const scanColors = { left: '#ff615e', right: '#39d78c', undistorted: '#3388ff' };
+const scanLabels = { left: '/scan_left', right: '/scan_right', undistorted: '去畸变合并点云' };
+const scanNames = { left: '左雷达', right: '右雷达', undistorted: '去畸变合并点云' };
+const scanChannels = ['left', 'right', 'undistorted'] as const;
 const statusLabels: Record<number, string> = { [-1]: '未定位', 0: '定位正常', 1: '定位欠佳', 2: '定位丢失', 3: '定位良好' };
 
 function ToolButton({ children, active, onClick, title }: { children: React.ReactNode; active?: boolean; onClick: () => void; title: string }) {
@@ -27,7 +30,7 @@ export function SpatialView({ page, recording, timeNs, scans, robot, maps, mapCh
   const [follow, setFollow] = useState(true);
   const [showBody, setShowBody] = useState(true);
   const [showTrajectory, setShowTrajectory] = useState({ mapping: true, localization: true });
-  const [visible, setVisible] = useState({ left: true, right: true });
+  const [visible, setVisible] = useState({ left: true, right: true, undistorted: true });
   const dragging = useRef<{ x: number; y: number } | null>(null);
   const phase = phaseAt(phases, timeNs);
   const paths = useMemo(() => sessionTrajectories(recording, phases, mapping), [recording, phases, mapping]);
@@ -44,8 +47,8 @@ export function SpatialView({ page, recording, timeNs, scans, robot, maps, mapCh
   const raster = showMap && mapChoice !== 'none' ? maps?.[mapChoice] ?? null : null;
   const hasConfidence = useMemo(() => recording.localization.some(sample => Number.isFinite(sample.score)), [recording]);
   const aligned = useMemo(() => {
-    const result: { side: 'left' | 'right'; frame: ScanFrame; pose: Pose | null; worldPose: Pose | null }[] = [];
-    for (const side of ['left', 'right'] as const) {
+    const result: { side: ScanChannel; frame: ScanFrame; pose: Pose | null; worldPose: Pose | null }[] = [];
+    for (const side of scanChannels) {
       const frame = scans[side];
       if (frame && secondsBetween(timeNs, frame.timeNs) <= 1 && frame.timeNs <= timeNs) result.push({ side, frame, pose: findTransform('BASE_LINK', frame.frameId, transformsAt(recording, robot, frame.timeNs)), worldPose: page === 'map' ? scanMapPose(phases, paths, frame.timeNs, timeNs) : null });
     }
@@ -217,7 +220,7 @@ export function SpatialView({ page, recording, timeNs, scans, robot, maps, mapCh
 
   return <section className="spatial-view" aria-label={page === 'lidar' ? '雷达点云视图' : '地图与定位视图'}>
     <div className="spatial-toolbar">
-      <div className="panel-title">{page === 'lidar' ? '2D 雷达点云' : '地图与定位'}<span className="panel-subtitle">{page === 'lidar' ? '原始点云 · BASE_LINK' : phase?.mapId ? `地图 ${phase.mapId}${maps ? ' · 已匹配' : ' · 未导入'}` : '地图未记录'}</span></div>
+      <div className="panel-title">{page === 'lidar' ? '2D 雷达点云' : '地图与定位'}<span className="panel-subtitle">{page === 'lidar' ? '原始 / 去畸变点云 · BASE_LINK' : phase?.mapId ? `地图 ${phase.mapId}${maps ? ' · 已匹配' : ' · 未导入'}` : '地图未记录'}</span></div>
       <div className="toolbar-actions">
         <ToolButton title={`车身轮廓 · ${robot.footprint.source}`} active={showBody} onClick={() => setShowBody(!showBody)}><RectangleHorizontal size={17} /><span>车身轮廓</span></ToolButton>
         <ToolButton title="跟随车身" active={follow} onClick={() => setFollow(!follow)}><Crosshair size={17} /><span>跟随车身</span></ToolButton>
@@ -228,9 +231,9 @@ export function SpatialView({ page, recording, timeNs, scans, robot, maps, mapCh
       </div>
     </div>
     <div className="spatial-canvas" ref={holderRef}>
-      <canvas ref={canvasRef} aria-label={page === 'lidar' ? '红色左雷达、绿色右雷达点云画布，可拖动和滚轮缩放' : '地图、定位轨迹与左右雷达点云画布，可拖动和滚轮缩放'} onPointerDown={e => { dragging.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture(e.pointerId); setFollow(false); }} onPointerMove={e => { if (dragging.current) { const dx = e.clientX - dragging.current.x, dy = e.clientY - dragging.current.y; dragging.current = { x: e.clientX, y: e.clientY }; setCamera(c => ({ ...c, x: c.x - dx / c.scale, y: c.y + dy / c.scale })); } }} onPointerUp={() => { dragging.current = null; }} onPointerCancel={() => { dragging.current = null; }} />
+      <canvas ref={canvasRef} aria-label={page === 'lidar' ? '红色左雷达、绿色右雷达、蓝色去畸变合并点云画布，可拖动和滚轮缩放' : '地图、定位轨迹与蓝色去畸变合并点云画布，可拖动和滚轮缩放'} onPointerDown={e => { dragging.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture(e.pointerId); setFollow(false); }} onPointerMove={e => { if (dragging.current) { const dx = e.clientX - dragging.current.x, dy = e.clientY - dragging.current.y; dragging.current = { x: e.clientX, y: e.clientY }; setCamera(c => ({ ...c, x: c.x - dx / c.scale, y: c.y + dy / c.scale })); } }} onPointerUp={() => { dragging.current = null; }} onPointerCancel={() => { dragging.current = null; }} />
       <div className="floating-layer">
-        {(['left', 'right'] as const).map(side => <button key={side} onClick={() => setVisible(v => ({ ...v, [side]: !v[side] }))} aria-label={`${visible[side] ? '隐藏' : '显示'}${side === 'left' ? '左' : '右'}雷达`} aria-pressed={visible[side]} className={!visible[side] ? 'is-muted' : ''}><i style={{ background: scanColors[side] }} /><span>/scan_{side}</span>{visible[side] ? <Eye size={16} /> : <EyeOff size={16} />}<small>{scans[side] && secondsBetween(timeNs, scans[side]!.timeNs) <= 1 ? `${scans[side]!.points.length / 3} 点` : '无当前帧'}</small></button>)}{page === 'map' && (['mapping', 'localization'] as const).map(kind => <button key={kind} onClick={() => setShowTrajectory(value => ({ ...value, [kind]: !value[kind] }))} aria-label={`${kind === 'mapping' ? '建图' : '定位'}轨迹可见性`} aria-pressed={showTrajectory[kind]}><i style={{ background: kind === 'mapping' ? '#e4ad58' : 'var(--trajectory)' }} /><span>{kind === 'mapping' ? '建图轨迹' : '定位轨迹'}</span>{showTrajectory[kind] ? <Eye size={16} /> : <EyeOff size={16} />}</button>)}
+        {scanChannels.map(side => <button key={side} onClick={() => setVisible(v => ({ ...v, [side]: !v[side] }))} aria-label={`${visible[side] ? '隐藏' : '显示'}${scanNames[side]}`} aria-pressed={visible[side]} className={!visible[side] ? 'is-muted' : ''}><i style={{ background: scanColors[side] }} /><span>{scanLabels[side]}</span>{visible[side] ? <Eye size={16} /> : <EyeOff size={16} />}<small>{scans[side] && secondsBetween(timeNs, scans[side]!.timeNs) <= 1 ? `${scans[side]!.points.length / 3} 点` : '无当前帧'}</small></button>)}{page === 'map' && (['mapping', 'localization'] as const).map(kind => <button key={kind} onClick={() => setShowTrajectory(value => ({ ...value, [kind]: !value[kind] }))} aria-label={`${kind === 'mapping' ? '建图' : '定位'}轨迹可见性`} aria-pressed={showTrajectory[kind]}><i style={{ background: kind === 'mapping' ? '#e4ad58' : 'var(--trajectory)' }} /><span>{kind === 'mapping' ? '建图轨迹' : '定位轨迹'}</span>{showTrajectory[kind] ? <Eye size={16} /> : <EyeOff size={16} />}</button>)}
       </div>
       {page === 'map' && <div className={`map-inspection${hasConfidence ? ' has-confidence' : ''}`}>
       {activePose && <aside className="pose-inspector"><h3>当前位姿 <span className={`status-badge status-${current?.status ?? 0}`}>{phase?.mode === 'mapping' ? '建图中' : statusLabels[current?.status ?? -1]}</span></h3><div className="pose-fields">{[['X', `${activePose.position[0].toFixed(3)} m`], ['Y', `${activePose.position[1].toFixed(3)} m`], ['Yaw', `${(yawOf(activePose.orientation) * 180 / Math.PI).toFixed(1)}°`], ['来源', phase?.mode === 'mapping' ? reference ? '里程计参考' : 'pbstream 优化节点' : '/localization'], ['地图', phase?.mapId ?? '未记录'], ['Score', current && Number.isFinite(current.score) ? current.score.toFixed(3) : '—']].map(([key, value]) => <div key={key}><span>{key}</span><code>{value}</code></div>)}</div></aside>}
@@ -240,7 +243,7 @@ export function SpatialView({ page, recording, timeNs, scans, robot, maps, mapCh
       {page === 'map' && <div className={reference || (mapAllowed && !mapMatches) ? 'spatial-warning' : 'spatial-state'}>{phase?.mode === 'mapping' ? reference ? '建图段里程计参考 · 缺少同名 pbstream，无法与最终地图对齐。' : !mapMatches ? `建图中 · 未找到地图 ${phase.mapId ?? '名称未记录'}，仅显示建图轨迹。` : mapChoice === 'none' ? '建图回放 · 无地图背景，轨迹随时间更新。' : '建图回放 · 最终地图底图，轨迹随时间更新。' : !mapAllowed ? '未定位 · 隐藏底图，等待有效定位。' : !mapMatches ? `当前使用地图 ${phase?.mapId ?? '名称未记录'}，未找到匹配地图；仅显示定位轨迹。` : `已自动匹配地图 ${maps?.name}`}</div>}
       {page === 'lidar' && !aligned.length && <div className="canvas-notice"><Crosshair size={24} /><strong>当前时刻没有雷达帧</strong><span>可以拖动时间轴，或继续播放到雷达数据所在时刻。</span></div>}
       {aligned.some(item => !item.pose) && page === 'lidar' && <div className="spatial-warning">有雷达帧缺少到 BASE_LINK 的变换，请导入对应 URDF。</div>}
-      <div className="canvas-footer"><span><Info size={14} />{page === 'lidar' ? '左右雷达独立显示 · 原始点云未去畸变' : !activePose ? raster ? `最终地图 · ${raster.yamlName} · 等待轨迹采样` : '无当前位姿 · 底图已隐藏' : reference ? '建图段里程计参考 · 相对起点' : phase?.mode === 'mapping' ? `建图轨迹 · ${activePath?.source ?? '无'} · 优化后节点` : mapChoice === 'none' ? '无地图背景' : raster ? `地图来源 · ${raster.yamlName}` : '地图未导入'}</span><span>{formatTimestamp(timeNs, logOffsetNs)}</span></div>
+      <div className="canvas-footer"><span><Info size={14} />{page === 'lidar' ? '红 / 绿：原始左右雷达 · 蓝：去畸变合并点云' : !activePose ? raster ? `最终地图 · ${raster.yamlName} · 等待轨迹采样` : '无当前位姿 · 底图已隐藏' : reference ? '建图段里程计参考 · 相对起点' : phase?.mode === 'mapping' ? `建图轨迹 · ${activePath?.source ?? '无'} · 优化后节点` : mapChoice === 'none' ? '无地图背景' : raster ? `地图来源 · ${raster.yamlName}` : '地图未导入'}</span><span>{formatTimestamp(timeNs, logOffsetNs)}</span></div>
     </div>
   </section>;
 }

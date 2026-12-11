@@ -5,7 +5,7 @@ import { sessionTrajectories, trajectoryPose } from '../src/lib/session-trajecto
 import { canShowMap, mapForPhase } from '../src/lib/session-map';
 
 const startNs = 1609504800_000000000n;
-const recording: Recording = { files: [], startNs, endNs: startNs + 120_000000000n, recordCount: 0, counts: {}, warnings: [], imu: [], odom: [], localization: [], wheel: [], staticTransforms: [], scans: { left: [], right: [] }, events: [] };
+const recording: Recording = { files: [], startNs, endNs: startNs + 120_000000000n, recordCount: 0, counts: {}, warnings: [], imu: [], odom: [], localization: [], wheel: [], staticTransforms: [], scans: { left: [], right: [], undistorted: [] }, events: [] };
 const line = (time: string, message: string) => `[2021-01-01 ${time}] [LOGIC] [info] [test.cpp:1] ${message}`;
 
 describe('Smart application lifecycle', () => {
