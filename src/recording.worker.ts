@@ -1,6 +1,7 @@
 import type { Recording, ScanFrame } from './domain';
 import { indexRecording, prepareRecordingFiles, readScanFrame } from './io/sensor-log';
 import { exportRos2Bag } from './io/rosbag';
+import { RECORDING_WORKER_PROTOCOL } from './lib/worker-protocol';
 
 let files: File[] = [];
 let recording: Recording | null = null;
@@ -35,4 +36,4 @@ self.onmessage = async ({ data }) => {
   }
 };
 
-self.postMessage({ type: 'ready' });
+self.postMessage({ type: 'ready', protocol: RECORDING_WORKER_PROTOCOL });

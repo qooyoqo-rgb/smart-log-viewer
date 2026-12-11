@@ -1,5 +1,7 @@
 import type { BagExportSettings, ExportResult, Progress, RecordRef, Recording, ScanFrame, SessionContext } from '../domain';
 
+import { RECORDING_WORKER_PROTOCOL } from './worker-protocol';
+
 type Pending = { resolve: (value: unknown) => void; reject: (reason: Error) => void; progress?: (progress: Progress) => void };
 
 export class RecordingClient {
@@ -12,7 +14,12 @@ export class RecordingClient {
 
   constructor() {
     this.worker.onmessage = ({ data }) => {
-      if (data.type === 'ready') { this.ready = true; return; }
+      if (data.type === 'ready') {
+        if (data.protocol !== RECORDING_WORKER_PROTOCOL) {
+          this.fail(new Error('网页与数据模块版本不一致，请按 Ctrl+Shift+R 强制刷新网页后重新导入日志。'));
+        } else this.ready = true;
+        return;
+      }
       const pending = this.pending.get(data.id);
       if (!pending) return;
       if (data.type === 'progress') pending.progress?.(data.progress);

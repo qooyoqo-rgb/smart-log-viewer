@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecordingClient } from '../src/lib/worker-client';
+import { RECORDING_WORKER_PROTOCOL } from '../src/lib/worker-protocol';
 
 class FakeWorker {
   static instances: FakeWorker[] = [];
@@ -32,7 +33,7 @@ describe('recording worker lifecycle', () => {
   it('resolves requests after readiness and distinguishes a later runtime failure', async () => {
     const client = new RecordingClient();
     const worker = FakeWorker.instances[0];
-    worker.receive({ type: 'ready' });
+    worker.receive({ type: 'ready', protocol: RECORDING_WORKER_PROTOCOL });
     const result = client.open([], () => {});
     worker.receive({ id: worker.messages[0].id, type: 'result', result: { recordCount: 12 } });
     await expect(result).resolves.toEqual({ recordCount: 12 });
@@ -49,9 +50,30 @@ describe('recording worker lifecycle', () => {
     const replacement = new RecordingClient();
     const worker = FakeWorker.instances[1];
     const result = replacement.open([], () => {});
-    worker.receive({ type: 'ready' });
+    worker.receive({ type: 'ready', protocol: RECORDING_WORKER_PROTOCOL });
     worker.receive({ id: worker.messages[0].id, type: 'result', result: { recordCount: 20 } });
     await expect(result).resolves.toEqual({ recordCount: 20 });
+  });
+
+  it.each([undefined, RECORDING_WORKER_PROTOCOL - 1, RECORDING_WORKER_PROTOCOL + 1])('rejects a cached worker protocol %s before returning an incompatible recording', async protocol => {
+    const client = new RecordingClient();
+    const result = client.open([], () => {});
+    const worker = FakeWorker.instances[0];
+    worker.receive({ type: 'ready', protocol });
+    // The old worker can still queue a result while being terminated. It must
+    // never reach React, where scans.undistorted would be undefined.
+    worker.receive({ id: worker.messages[0].id, type: 'result', result: { scans: { left: [], right: [] } } });
+    await expect(result).rejects.toThrow('版本不一致');
+    await expect(client.open([], () => {})).rejects.toThrow('强制刷新');
+    expect(worker.terminate).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a cached worker that signals readiness before the first request', async () => {
+    const client = new RecordingClient();
+    const worker = FakeWorker.instances[0];
+    worker.receive({ type: 'ready' });
+    await expect(client.open([], () => {})).rejects.toThrow('版本不一致');
+    expect(worker.postMessage).not.toHaveBeenCalled();
   });
 
   it('rejects pending requests when messages cannot be decoded', async () => {
