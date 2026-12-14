@@ -306,3 +306,29 @@ describe('framing failures and incomplete evidence', () => {
     expect(await indexRecording([file([])])).toMatchObject({ recordCount: 0, startNs: 0n, endNs: 0n, events: [] });
   });
 });
+
+describe('BOOTTIME recorder', () => {
+  const header = (boot_id: string) => framed(raw({
+    clock_metadata: { measurement_clock: 1, format_version: 2, boot_id, timestamp_ticks_per_second: 10000000 },
+  }));
+  const sample = (seconds: number, wall: string) => framed(raw({
+    capture_boottime_ns: String(seconds * 1e9), capture_realtime_ns: wall,
+    imu: { timestamp: String(seconds * 1e7) },
+  }));
+
+  it('indexes clock steps without extending the measurement range or rounding epoch nanoseconds', async () => {
+    const rec = await indexRecording([file([header('abc'), sample(10, '1797256835414598058'),
+      sample(11, '1797256836414599000'), sample(12, '1765688800057981597')])]);
+    expect(rec.clockSegments).toEqual([
+      { timeNs: 10_000000000n, endNs: 11_000000000n, offsetNs: 10_000000000n - 1797256835414598058n },
+      { timeNs: 12_000000000n, endNs: 12_000000000n, offsetNs: 12_000000000n - 1765688800057981597n },
+    ]);
+    expect(rec.startNs).toBe(10_000000000n);
+    expect(rec.endNs).toBe(12_000000000n);
+  });
+
+  it('rejects cross-boot and missing clock pairs', async () => {
+    await expect(indexRecording([file([header('a'), header('b')])])).rejects.toThrow(/boot_id/);
+    await expect(indexRecording([file([header('a')])])).rejects.toThrow(/双时钟/);
+  });
+});

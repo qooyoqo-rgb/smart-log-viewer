@@ -534,6 +534,18 @@
                 "wheel_motion": {
                   "type": ".robot_recorder.proto.RecordedWheelMotion",
                   "id": 16
+                },
+                "capture_boottime_ns": {
+                  "type": "int64",
+                  "id": 7
+                },
+                "capture_realtime_ns": {
+                  "type": "int64",
+                  "id": 8
+                },
+                "clock_metadata": {
+                  "type": ".robot_recorder.proto.RecordedClockMetadata",
+                  "id": 17
                 }
               },
               "oneofs": {
@@ -545,8 +557,33 @@
                     "localization",
                     "static_transforms",
                     "lidar_scan",
-                    "wheel_motion"
+                    "wheel_motion",
+                    "clock_metadata"
                   ]
+                }
+              }
+            },
+            "RecordedClockMetadata": {
+              "fields": {
+                "format_version": {
+                  "type": "uint32",
+                  "id": 1
+                },
+                "measurement_clock": {
+                  "type": "uint32",
+                  "id": 2
+                },
+                "boot_id": {
+                  "type": "string",
+                  "id": 3
+                },
+                "session_id": {
+                  "type": "string",
+                  "id": 4
+                },
+                "timestamp_ticks_per_second": {
+                  "type": "uint32",
+                  "id": 5
                 }
               }
             }

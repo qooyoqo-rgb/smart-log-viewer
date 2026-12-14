@@ -1,3 +1,4 @@
+import { addClockSample } from './clock';
 import protobuf from 'protobufjs';
 import Long from 'long';
 import { gunzipSync } from 'fflate';
@@ -17,7 +18,7 @@ const validatedFileHeaders = new WeakSet<File>();
 const randomReaders = new WeakMap<File, FileReader>();
 const recordName = /^record_(\d{8}_\d{6})(?:_(\d+))?\.log$/;
 const segmentName = /^segment_(\d+)\.(?:sensorlog|log)$/;
-const payloadNames = ['imu', 'odometry', 'timed_point_cloud', 'localization', 'static_transforms', 'lidar_scan', 'wheel_motion'] as const;
+const payloadNames = ['imu', 'odometry', 'timed_point_cloud', 'localization', 'static_transforms', 'lidar_scan', 'wheel_motion', 'clock_metadata'] as const;
 type PayloadName = typeof payloadNames[number];
 type WireLong = Long | number | string | bigint;
 type WireVector = { x?: number; y?: number; z?: number };
@@ -26,6 +27,8 @@ type WireCloud = { timestamp?: WireLong; origin?: WireVector; point_data?: { pos
 type WireEntry = {
   sensor_id?: string; frame_id?: string; generation?: WireLong; generation_gap?: WireLong;
   sensor_data?: PayloadName;
+  capture_boottime_ns?: WireLong; capture_realtime_ns?: WireLong;
+  clock_metadata?: { measurement_clock: number; boot_id: string; timestamp_ticks_per_second: number };
   imu?: { timestamp?: WireLong; angular_velocity?: WireVector; linear_acceleration?: WireVector };
   odometry?: { timestamp?: WireLong; pose?: WirePose; linear_velocity?: WireVector; angular_velocity?: WireVector };
   timed_point_cloud?: WireCloud;
@@ -111,6 +114,10 @@ function normalize(entry: WireEntry): SensorRecord {
   };
   const kind = entry.sensor_data ?? payloadNames.find(name => entry[name] != null);
   switch (kind) {
+    case 'clock_metadata': {
+      const clock = entry.clock_metadata!;
+      return { ...meta, kind: 'clock', domain: clock.measurement_clock, bootId: clock.boot_id, ticks: clock.timestamp_ticks_per_second };
+    }
     case 'imu': {
       const data = entry.imu!;
       return { ...meta, kind: 'imu', timeNs: integer(data.timestamp) * 100n, angularVelocity: vector(data.angular_velocity), linearAcceleration: vector(data.linear_acceleration) };
@@ -181,7 +188,7 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
   return value >>> 0;
 });
 
-function decode(payload: Uint8Array): { record: SensorRecord; raw: Uint8Array } {
+function decode(payload: Uint8Array): Omit<DecodedRecord, 'ref'> {
   if (payload.length < 18 || payload[0] !== 0x1f || payload[1] !== 0x8b || payload[2] !== 8) throw new Error('Invalid gzip record.');
   const footer = new DataView(payload.buffer, payload.byteOffset + payload.length - 8, 8);
   if (footer.getUint32(4, true) > MAX_RECORD_BYTES) throw new Error('Decompressed record exceeds the 64 MiB safety limit.');
@@ -190,7 +197,8 @@ function decode(payload: Uint8Array): { record: SensorRecord; raw: Uint8Array } 
   for (const byte of raw) crc = crcTable[(crc ^ byte) & 255] ^ crc >>> 8;
   if (((crc ^ 0xffffffff) >>> 0) !== footer.getUint32(0, true) || raw.length !== footer.getUint32(4, true)) throw new Error('Gzip checksum or size mismatch.');
   const entry = entryType.decode(raw) as unknown as WireEntry;
-  return { record: normalize(entry), raw };
+  const bootNs = integer(entry.capture_boottime_ns), realNs = integer(entry.capture_realtime_ns);
+  return { record: normalize(entry), raw, capture: bootNs > 0n && realNs > 0n ? { bootNs, realNs } : undefined };
 }
 
 async function followingRecord(reader: FileReader, offset: number, end: number): Promise<number | null> {
@@ -235,7 +243,7 @@ async function* records(files: readonly File[], options: JobOptions, warn: (mess
       }
       if (length > BigInt(MAX_RECORD_BYTES)) throw new Error(`${pathOf(file)}: compressed record at byte ${offset} exceeds the 64 MiB safety limit.`);
       const size = Number(length);
-      let decoded: { record: SensorRecord; raw: Uint8Array };
+      let decoded: Omit<DecodedRecord, 'ref'>;
       try {
         decoded = decode(await reader.read(offset + 8, size));
       } catch (error) {
@@ -290,15 +298,25 @@ export async function indexRecording(files: readonly File[], options: JobOptions
   };
   const segments = new Set<number>();
   let lastStatus: number | undefined, lastStatusSession: string | undefined;
-  for await (const { record, ref } of records(files, options, message => {
+  let bootId: string | undefined;
+  for await (const { record, ref, capture } of records(files, options, message => {
     recording.warnings.push(message);
     options.onProgress?.({ phase: 'warning', done: 0, total: 0, detail: message });
   })) {
+    if (record.kind === 'clock') {
+      if (bootId === undefined && recording.startNs > 0n) throw new Error('请将旧版录制和开机时间录制分开导入。');
+      if (record.domain !== 1 || record.ticks !== 10_000_000) throw new Error('不支持此录制的时钟或时间戳频率。');
+      if (bootId !== undefined && record.bootId !== bootId) throw new Error('录制跨越设备重启，请按 boot_id 分开导入。');
+      bootId = record.bootId;
+      recording.clockSegments ??= [];
+    }
+    if (capture && recording.clockSegments) addClockSample(recording.clockSegments, capture.bootNs, capture.realNs);
     recording.recordCount++;
     recording.counts[record.kind] = (recording.counts[record.kind] ?? 0) + 1;
     const sensorKey = `sensor:${record.sensorId}`;
     recording.counts[sensorKey] = (recording.counts[sensorKey] ?? 0) + 1;
     const measurement = record.timeNs > 0n && record.kind !== 'static' && record.kind !== 'unknown';
+    if (measurement && recording.clockSegments && !capture) throw new Error('开机时间录制中有测量记录缺少双时钟采样，请检查是否混入旧版录制。');
     if (measurement) {
       if (recording.startNs === 0n || record.timeNs < recording.startNs) recording.startNs = record.timeNs;
       if (record.timeNs > recording.endNs) recording.endNs = record.timeNs;
@@ -329,6 +347,13 @@ export async function indexRecording(files: readonly File[], options: JobOptions
       }
     }
     if (record.kind !== 'lidar' && record.kind !== 'cloud') freezeRecord(record);
+  }
+  if (recording.clockSegments) {
+    for (const segment of recording.clockSegments) Object.freeze(segment);
+    Object.freeze(recording.clockSegments);
+    const count = recording.clockSegments.length;
+    if (!count) throw new Error('开机时间录制缺少有效的双时钟采样。');
+    if (count > 1) recording.warnings.push(`检测到 ${count - 1} 次系统时间跳变，已按开机时间分段对齐日志。`);
   }
   const timedArrays = [recording.imu, recording.odom, recording.localization, recording.wheel, recording.staticTransforms, recording.scans.left, recording.scans.right, recording.scans.undistorted, recording.events];
   for (const values of timedArrays) {

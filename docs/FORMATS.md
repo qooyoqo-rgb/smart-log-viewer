@@ -8,7 +8,7 @@
 
 分段文件按录制文件名时间或编号排序。混合会话、重复分段、非法 magic、损坏的中间记录会报错。未完成的最后一条记录会留下提示并保留完整源文件用于导出。
 
-IMU、Odom、定位和处理后点云的时间戳使用 Unix 100 ns ticks。原始雷达和静态 TF 使用 uint64 纳秒。WheelMotion 使用原始 binary64 秒数，换算为最近的纳秒。内部绝对时间使用 bigint，画图只把相对时间换为浮点数。
+IMU、Odom、定位和处理后点云的时间戳以 100 ns 为单位，旧版从 Unix 纪元起算，新版从设备开机起算。原始雷达和静态 TF 使用 uint64 纳秒。WheelMotion 使用原始 binary64 秒数，换算为最近的纳秒。内部绝对时间使用 bigint，画图只把相对时间换为浮点数。
 
 ## 事件
 
@@ -38,7 +38,9 @@ IMU、Odom、定位和处理后点云的时间戳使用 Unix 100 ns ticks。原�
 ]
 ```
 
-没有校准锚点或与录制无时间重叠的 app.log 会明确报错，不会用浏览器时区推断事件。原始绝对时间使用 bigint；日志时钟只影响显示。
+旧版录制要求 app.log 提供校准锚点。新版录制通过 `clock_metadata` 的 BOOTTIME 标识和每秒 1000 万 tick 识别。按原始记录顺序计算 `capture_boottime_ns - capture_realtime_ns`，相对本段起点变化超过 50 ms 时另起一段。播放和传感器测量始终使用开机时间。
+
+应用日志的校准锚点用于确定文本时区，没有锚点时按 UTC 读取。应用日志和 CPU 文件分别按行序向前匹配时钟分段，边界容差 20 ms。回拨导致同一时刻重复出现时，优先选择符合行序的最早分段。若文件从重复区间中途开始且缺少上下文，归属可能不唯一。无时间重叠的 app.log 会报错。
 
 ## 地图
 
@@ -70,7 +72,7 @@ ROS 栅格地图支持 YAML 元数据和 P2、P5 PGM 或 PNG。图像行序、�
 
 自动读取 `cpu_*.csv` 及 data/cpu 目录内的自定义 CSV 文件名。头注释 `ncpu=N` 指定核心数（缺省 4）；主列为 epoch_s、iso8601、pid、process_cpu_pct、process_mem_pct、rss_kb、vsz_kb、threads、system_cpu_pct。新版脚本追加 CCanBus_cpu_pct、CSerialPort.L_cpu_pct、CSerialPort.R_cpu_pct、Map_cpu_pct、Plan_cpu_pct、MotionControl_cpu_pct、ReverseCameraAI_cpu_pct、V4l2Camera_cpu_pct、PreProcessing_cpu_pct、PureLocal_cpu_pct、CartoMapping_cpu_pct、KeyManageHandle_cpu_pct、BangbangCloud_cpu_pct、LedController_cpu_pct、CloudDataFeed_cpu_pct、SmartOther_cpu_pct、other_cpu_pct；解析按列名发现模块，不依赖固定列顺序。包含 tid、thread_name、thread_cpu_pct 的伴随明细不当作进程采样重复加载。
 
-epoch_s 用十进制精确转换纳秒，与传感器时间比较，不额外叠加 app.log 文本时区偏移；保留同一整秒内的重复采样。process_cpu_pct 和模块 CPU 原值表示单核满载 100%，system_cpu_pct 乘以 N，纵轴显示 0–N×100%。进程切换、源文件切换及超过 2 秒的采样间隔断线。缺失和非有限值保持不可用，真实 0 保留。
+epoch_s 用十进制精确转换纳秒，新版按双时钟分段换算后与传感器时间比较，不叠加 app.log 文本时区偏移。保留同一整秒内的重复采样。process_cpu_pct 和模块 CPU 原值表示单核满载 100%，system_cpu_pct 乘以 N，纵轴显示 0–N×100%。进程切换、源文件切换及超过 2 秒的采样间隔断线。缺失和非有限值保持不可用，真实 0 保留。
 
 CPU 阶段独立于地图定位质量：程序启动后为 idle；mapping START/END 开关建图；load map/停止定位开关定位；重定位仍计入定位开启阶段；`COneClickRecallLogic start: goal=` 开始导航，`report result:`、`onHalted`、`exit:`、`get nav failed`、`add nav path failed`、`navigation failed` 结束导航，拒绝导航请求不算开始。导航包含规划，正常结束恢复定位；停止定位、开始建图和新程序启动会清除导航状态。阶段优先级为导航 > 定位，建图独立；不从速度或定位置信度猜测导航。
 

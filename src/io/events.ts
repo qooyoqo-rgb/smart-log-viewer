@@ -1,3 +1,4 @@
+import { clockOffset, wallToBoot } from './clock';
 import type { AppLog, Recording, TimelineEvent, TimelineEventKind, TimelinePhase } from '../domain';
 import { atSeconds } from '../lib/time';
 
@@ -14,6 +15,7 @@ function fromJson(value: unknown, recording: Recording, source: string): Timelin
   const container = value as { events?: unknown; basis?: string } | null;
   const entries = Array.isArray(value) ? value : container && Array.isArray(container.events) ? container.events : [value];
   const result: TimelineEvent[] = [];
+  const convert = recording.clockSegments ? wallToBoot(recording.clockSegments) : null;
   for (const item of entries) {
     if (!item || typeof item !== 'object') throw new Error('事件必须是 JSON 对象。');
     const data = item as Record<string, unknown>;
@@ -30,7 +32,10 @@ function fromJson(value: unknown, recording: Recording, source: string): Timelin
       timeNs = atSeconds(recording.startNs, seconds);
     } else if (data.time_unix_s !== undefined) {
       if (String(data.timestamp_basis ?? '').startsWith('inferred_')) continue;
-      timeNs = secondsToNs(String(data.time_unix_s));
+      const epoch = secondsToNs(String(data.time_unix_s));
+      const mapped = convert ? convert(epoch) : epoch;
+      if (mapped === null) continue;
+      timeNs = mapped;
     } else continue;
     if (timeNs < recording.startNs || timeNs > recording.endNs) continue;
     result.push({ timeNs, kind, label: typeof data.label === 'string' ? data.label : eventLabels[kind]!, source, detail: typeof data.text === 'string' ? data.text : undefined });
@@ -56,8 +61,10 @@ function textTimestamp(line: string): bigint | null {
   return Number.isFinite(milliseconds) ? BigInt(milliseconds) * 1_000_000n + BigInt(((match[2] ?? '') + '000000000').slice(0, 9)) : null;
 }
 
-export async function readAppLog(file: File, recording: Pick<Recording, 'startNs' | 'endNs'>): Promise<AppLog> {
-  type Block = { start: bigint; end: bigint; offsets: bigint[]; events: TimelineEvent[] };
+export async function readAppLog(file: File, recording: Pick<Recording, 'startNs' | 'endNs' | 'clockSegments'>): Promise<AppLog> {
+  const segments = recording.clockSegments;
+  type Line = { wallNs: bigint; event?: TimelineEvent };
+  type Block = { lines: Line[]; start: bigint; end: bigint; offsets: bigint[]; events: TimelineEvent[] };
   const blocks: Block[] = [];
   let block: Block | null = null, lineNumber = 0, tail = '';
   const process = (line: string) => {
@@ -65,13 +72,17 @@ export async function readAppLog(file: File, recording: Pick<Recording, 'startNs
     const time = textTimestamp(line);
     if (time === null) return;
     if (!block || /Application Start config_dir=/.test(line)) {
-      block = { start: time, end: time, offsets: [], events: [] }; blocks.push(block);
+      block = { lines: [], start: time, end: time, offsets: [], events: [] }; blocks.push(block);
     }
     block.end = time;
+    const row: Line = { wallNs: time };
+    if (segments) block.lines.push(row);
     const stamp = /Relocalization initial pose:.*relocalization_timestamp=(\d+(?:\.\d+)?)/.exec(line);
     const clock = stamp ?? /HandleTimeStamp.*now:\s*(\d+(?:\.\d+)?)/.exec(line);
     if (clock) {
-      const difference = secondsToNs(clock[1]) - time;
+      const anchor = secondsToNs(clock[1]);
+      // In v2 remove the recorded clock offset first. Only the text timezone remains.
+      const difference = anchor - time - (segments ? clockOffset(segments, anchor) : 0n);
       const hours = BigInt(Math.round(Number(difference) / 3_600_000_000_000));
       const offset = hours * 3_600_000_000_000n;
       if (hours >= -14n && hours <= 14n && difference - offset > -5_000_000_000n && difference - offset < 5_000_000_000n) block.offsets.push(offset);
@@ -89,9 +100,10 @@ export async function readAppLog(file: File, recording: Pick<Recording, 'startNs
     else if (/COneClickRecallLogic (?:report result:|onHalted|exit:|get nav failed|add nav path failed|navigation failed)/.test(line)) kind = 'navigation-end';
     else if (/Starting.*mapping|开始建图/i.test(line)) kind = 'mapping-start';
     else if (/结束建图/.test(line)) kind = 'mapping-end';
-    if (kind) block.events.push({ timeNs: stamp ? secondsToNs(stamp[1]) : time, kind,
+    if (kind) row.event = { timeNs: stamp ? secondsToNs(stamp[1]) : time, kind,
       label: kind === 'session-start' ? '程序启动' : /auto location: relocation failed/.test(line) ? '重定位失败' : eventLabels[kind]!, source: `${file.name}:${lineNumber}`,
-      detail: line.slice(0, 800), mapId: mapping?.[2] ?? load?.[1] });
+      detail: line.slice(0, 800), mapId: mapping?.[2] ?? load?.[1] };
+    if (row.event && !segments) block.events.push(row.event);
   };
   const reader = file.stream().pipeThrough(new TextDecoderStream()).getReader();
   try {
@@ -105,11 +117,37 @@ export async function readAppLog(file: File, recording: Pick<Recording, 'startNs
   } finally { reader.releaseLock(); }
   const selected: { block: Block; offset: bigint }[] = [];
   for (const item of blocks) {
+    if (segments) {
+      const zone = item.offsets[0] ?? 0n;
+      const convert = wallToBoot(segments);
+      let first: bigint | undefined, last = 0n;
+      for (const { wallNs, event } of item.lines) {
+        const mapped = convert(wallNs + zone);
+        if (mapped === null) {
+          // Preserve application startup and map selection just before capture began.
+          const early = wallNs + zone + segments[0].offsetNs;
+          if (first === undefined && event && early < segments[0].timeNs && early >= segments[0].timeNs - 30_000_000_000n) {
+            item.events.push({ ...event, timeNs: event.kind === 'relocalization' ? event.timeNs : early });
+          }
+          continue;
+        }
+        first ??= mapped;
+        last = mapped;
+        if (event) item.events.push({ ...event, timeNs: event.kind === 'relocalization' ? event.timeNs : mapped });
+      }
+      if (first === undefined || last < recording.startNs || first > recording.endNs) continue;
+      if (item.offsets.some(value => value !== zone)) throw new Error('app.log 的时区校准不一致。');
+      item.start = first;
+      item.end = last;
+      selected.push({ block: item, offset: 0n });
+      continue;
+    }
     if (!item.offsets.length) continue;
     const offset = item.offsets[0];
     if (item.offsets.some(value => value !== offset)) throw new Error('app.log 同一次启动内的时钟校准不一致，不能可靠建立时间轴。');
     if (item.start + offset <= recording.endNs && item.end + offset >= recording.startNs) selected.push({ block: item, offset });
   }
+  if (!selected.length && segments) throw new Error('app.log 与录制的系统时钟分段没有重叠，请检查录制来源及日志时区。');
   if (!selected.length) throw new Error('app.log 没有与传感器录制重叠且可校准的时间范围。需要同一次录制的 app.log，含 relocalization_timestamp 或 HandleTimeStamp 的 now 时间。');
   const events: TimelineEvent[] = [];
   for (const { block: item, offset } of selected) for (const event of item.events) {
@@ -118,8 +156,15 @@ export async function readAppLog(file: File, recording: Pick<Recording, 'startNs
   }
   events.sort((a, b) => a.timeNs < b.timeNs ? -1 : a.timeNs > b.timeNs ? 1 : 0);
   const deduplicated = events.filter((event, index) => !index || event.kind !== events[index - 1].kind || event.mapId !== events[index - 1].mapId || event.timeNs - events[index - 1].timeNs > 200_000_000n);
-  return { name: file.name, events: deduplicated, startNs: selected[0].block.start + selected[0].offset,
-    endNs: selected[selected.length - 1].block.end + selected[selected.length - 1].offset, offsetsNs: [...new Set(selected.map(item => item.offset))] };
+  const zoneNs = selected[0].block.offsets[0] ?? 0n;
+  const last = selected[selected.length - 1];
+  return {
+    name: file.name, events: deduplicated,
+    startNs: selected[0].block.start + selected[0].offset,
+    endNs: last.block.end + last.offset,
+    ...(segments ? { zoneNs, offsetsNs: segments.map(s => s.offsetNs + zoneNs) }
+      : { offsetsNs: [...new Set(selected.map(item => item.offset))] }),
+  };
 }
 
 export function phaseSegments(recording: Pick<Recording, 'startNs' | 'endNs'>, events: readonly TimelineEvent[]): TimelinePhase[] {

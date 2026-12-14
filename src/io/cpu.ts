@@ -1,3 +1,4 @@
+import { wallToBoot } from './clock';
 import type { CpuLog, CpuSample, Recording } from '../domain';
 
 function epochNs(value: string): bigint | null {
@@ -6,9 +7,10 @@ function epochNs(value: string): bigint | null {
   return BigInt(whole) * 1_000_000_000n + BigInt((fraction + '000000000').slice(0, 9));
 }
 
-export async function readCpuFiles(files: readonly File[], recording: Pick<Recording, 'startNs' | 'endNs'>): Promise<CpuLog> {
+export async function readCpuFiles(files: readonly File[], recording: Pick<Recording, 'startNs' | 'endNs' | 'clockSegments'>): Promise<CpuLog> {
   const result: CpuLog = { samples: [], sources: [], cores: 4, modules: [], warnings: [] };
   for (const file of files) {
+    const convert = recording.clockSegments ? wallToBoot(recording.clockSegments) : null;
     const source = file.webkitRelativePath || file.name;
     let headers: string[] = [], cores = 4, invalid = 0;
     const samples: CpuSample[] = [];
@@ -29,8 +31,10 @@ export async function readCpuFiles(files: readonly File[], recording: Pick<Recor
         const value = read(name) === '' ? NaN : Number(read(name));
         return Number.isFinite(value) ? value : NaN;
       };
-      const timeNs = epochNs(read('epoch_s'));
-      if (timeNs === null) { invalid++; return; }
+      const epoch = epochNs(read('epoch_s'));
+      if (epoch === null) { invalid++; return; }
+      const timeNs = convert ? convert(epoch) : epoch;
+      if (timeNs === null) return;
       if (timeNs < recording.startNs || timeNs > recording.endNs) return;
       samples.push({ timeNs, source, cores, pid: number('pid'), processCpu: number('process_cpu_pct'),
         systemCpu: number('system_cpu_pct') * cores, memoryPercent: number('process_mem_pct'),
@@ -62,7 +66,6 @@ export async function readCpuFiles(files: readonly File[], recording: Pick<Recor
     }
     if (invalid) result.warnings.push(`${source}：忽略 ${invalid} 行无效 CPU 时间戳。`);
   }
-  // epoch_s is the device's Unix clock, like sensor timestamps. app.log's text-clock offset does not apply.
   result.samples.sort((a, b) => a.timeNs < b.timeNs ? -1 : a.timeNs > b.timeNs ? 1 : 0);
   return result;
 }
