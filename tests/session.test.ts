@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LocalizationRecord, MapPackage, MappingTrajectory, Recording, TimelineEvent } from '../src/domain';
 import { phaseAt, phaseSegments, readAppLog } from '../src/io/events';
-import { sessionTrajectories, trajectoryPose } from '../src/lib/session-trajectory';
+import { sessionTrajectories, trajectoryPose, trajectoryStroke } from '../src/lib/session-trajectory';
 import { canShowMap, mapForPhase } from '../src/lib/session-map';
 
 const startNs = 1609504800_000000000n;
@@ -104,6 +104,24 @@ describe('phase-specific mapping poses', () => {
   ];
   const pose = (x: number) => ({ position: [x, 0, 0] as [number, number, number], orientation: [0, 0, 0, 1] as [number, number, number, number] });
   const saved: MappingTrajectory = { mapId: '2', source: '2.pbstream', points: [{ timeNs: startNs + 1_000000000n, pose: pose(1), trajectoryId: 0 }, { timeNs: startNs + 3_000000000n, pose: pose(3), trajectoryId: 0 }] };
+  it('splits only the drawn localization line at navigation boundaries', () => {
+    const path = { kind: 'localization' as const, session: 'a', reference: false, source: 'test',
+      points: [0, 1, 2, 4].map(x => ({ timeNs: startNs + BigInt(x) * 1_000_000_000n, pose: pose(x), trajectoryId: 0 })) };
+    const navigation = [
+      { startNs: startNs + 250_000_000n, endNs: startNs + 750_000_000n },
+      { startNs: startNs + 1_000_000_000n, endNs: startNs + 2_000_000_000n },
+      { startNs: startNs + 3_000_000_000n, endNs: startNs + 5_000_000_000n },
+    ];
+    const stroke = trajectoryStroke(path, navigation);
+    expect(stroke.filter(p => !p.move).map(p => [p.x, p.navigating])).toEqual([
+      [0.25, false], [0.75, true], [1, false], [2, true],
+    ]);
+    expect(stroke.at(-1)).toMatchObject({ x: 4, move: true });
+    expect(path.points).toHaveLength(4);
+    expect(trajectoryStroke(path, []).some(p => p.navigating)).toBe(false);
+    expect(trajectoryStroke({ ...path, kind: 'mapping' }, navigation).some(p => p.navigating)).toBe(false);
+  });
+
   it('uses matching optimized pbstream nodes and interpolates the robot within its phase', () => {
     const paths = sessionTrajectories(recording, phaseSegments(recording, events), [saved]);
     expect(paths[0].reference).toBe(false);

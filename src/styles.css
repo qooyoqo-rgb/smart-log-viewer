@@ -14,6 +14,7 @@
   --accent: #2dd4bf;
   --accent-ink: #052e2b;
   --trajectory: #53d997;
+  --navigation-trajectory: #ff5252;
   --danger: #fb7f7b;
   --shadow: 0 8px 28px #0005;
   background: var(--bg);
@@ -34,6 +35,7 @@
   --accent: #008c80;
   --accent-ink: #ffffff;
   --trajectory: #13915f;
+  --navigation-trajectory: #dc202b;
   --danger: #bb3537;
   --shadow: 0 8px 28px #21314a20;
 }
@@ -135,6 +137,7 @@ select option { background: var(--panel); color: var(--text); }
 .floating-layer > button { display: grid; grid-template-columns: 10px 1fr 16px auto; justify-content: flex-start; text-align: left; padding: 7px 8px; gap: 9px; width: 100%; border: 0; background: transparent; font-size: 13px; }
 .floating-layer > button > i { width: 9px; height: 9px; border-radius: 2px; }
 .floating-layer > button > small { padding-left: 8px; color: var(--muted); font: 11px ui-monospace, monospace; }
+.navigation-key::before { content: ''; display: inline-block; width: 12px; height: 3px; margin: 0 5px 3px 12px; background: var(--navigation-trajectory); }
 .floating-layer > button.is-muted { opacity: .45; }
 .pose-inspector { position: absolute; top: 16px; right: 16px; width: 215px; padding: 13px; border: 1px solid var(--border); background: color-mix(in srgb, var(--panel) 95%, transparent); border-radius: 6px; }
 .pose-inspector h3 { font-size: 14px; margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; font-weight: 600; }

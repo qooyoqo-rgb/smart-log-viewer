@@ -5,6 +5,36 @@ import { phaseAt } from '../io/events';
 
 export type TrajectoryPath = { kind: 'mapping' | 'localization'; mapId?: string; session: string; source: string; reference: boolean; points: TrajectoryPoint[] };
 
+type StrokePoint = { timeNs: bigint; x: number; y: number; move: boolean; navigating: boolean };
+
+// The color belongs to the incoming edge. Split it at the event time without
+// adding interpolated samples to the poses used for localization or scan alignment.
+export function trajectoryStroke(path: TrajectoryPath, navigation: readonly { startNs: bigint; endNs: bigint }[]): StrokePoint[] {
+  const boundaries = path.kind === 'localization' ? navigation.flatMap(span => [span.startNs, span.endNs]) : [];
+  const points: StrokePoint[] = [];
+  let index = 0;
+  let previous: TrajectoryPoint | undefined;
+  for (const sample of path.points) {
+    const { timeNs } = sample;
+    const [x, y] = sample.pose.position;
+    const move = !previous || sample.trajectoryId !== previous.trajectoryId
+      || secondsBetween(timeNs, previous.timeNs) > (path.kind === 'mapping' ? 5 : 1)
+      || Math.hypot(x - previous.pose.position[0], y - previous.pose.position[1]) > 3;
+    while (index < boundaries.length && boundaries[index] < timeNs) {
+      const boundary = boundaries[index];
+      if (previous && !move && boundary > previous.timeNs) {
+        const f = Number(boundary - previous.timeNs) / Number(timeNs - previous.timeNs);
+        const [px, py] = previous.pose.position;
+        points.push({ timeNs: boundary, x: px + f * (x - px), y: py + f * (y - py), move: false, navigating: index % 2 === 1 });
+      }
+      index++;
+    }
+    points.push({ timeNs, x, y, move, navigating: index % 2 === 1 });
+    previous = sample;
+  }
+  return points;
+}
+
 function range<T extends { timeNs: bigint }>(values: readonly T[], start: bigint, end: bigint): T[] {
   const bound = (time: bigint) => {
     let lo = 0, hi = values.length;
