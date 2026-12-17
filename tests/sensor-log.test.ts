@@ -308,7 +308,8 @@ describe('framing failures and incomplete evidence', () => {
 });
 
 describe('BOOTTIME recorder', () => {
-  const header = (boot_id: string) => framed(raw({
+  const header = (boot_id: string, capture?: { capture_boottime_ns: string; capture_realtime_ns: string }) => framed(raw({
+    ...capture,
     clock_metadata: { measurement_clock: 1, format_version: 2, boot_id, timestamp_ticks_per_second: 10000000 },
   }));
   const sample = (seconds: number, wall: string) => framed(raw({
@@ -325,6 +326,27 @@ describe('BOOTTIME recorder', () => {
     ]);
     expect(rec.startNs).toBe(10_000000000n);
     expect(rec.endNs).toBe(12_000000000n);
+  });
+
+  it('ignores late segment headers and replayed static transforms for clock alignment', async () => {
+    const lateHeader = header('a', { capture_boottime_ns: '11004000000', capture_realtime_ns: '111004000000' });
+    const tf = framed(raw({
+      capture_boottime_ns: '1000000000', capture_realtime_ns: '101000000000',
+      static_transforms: { timestamp_ns: '1000000000' },
+    }));
+    const rec = await indexRecording([
+      file([header('a'), tf, sample(10, '110000000000')], 'segment_1.log'),
+      file([lateHeader, tf, sample(11, '111000000000')], 'segment_2.log'),
+    ]);
+    expect(rec.staticTransforms).toHaveLength(2);
+    expect(rec.clockSegments).toEqual([
+      { timeNs: 10_000000000n, endNs: 11_000000000n, offsetNs: -100_000000000n },
+    ]);
+  });
+
+  it('still rejects out-of-order measurement captures', async () => {
+    await expect(indexRecording([file([header('a'), sample(11, '111000000000'),
+      sample(10, '110000000000')])])).rejects.toThrow(/开机时间回退/);
   });
 
   it('rejects cross-boot and missing clock pairs', async () => {

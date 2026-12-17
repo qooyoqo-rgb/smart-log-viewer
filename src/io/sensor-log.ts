@@ -310,7 +310,10 @@ export async function indexRecording(files: readonly File[], options: JobOptions
       bootId = record.bootId;
       recording.clockSegments ??= [];
     }
-    if (capture && recording.clockSegments) addClockSample(recording.clockSegments, capture.bootNs, capture.realNs);
+    // Headers may postdate queued measurements and replay old static transforms.
+    if (capture && recording.clockSegments && record.kind !== 'static' && record.kind !== 'clock') {
+      addClockSample(recording.clockSegments, capture.bootNs, capture.realNs);
+    }
     recording.recordCount++;
     recording.counts[record.kind] = (recording.counts[record.kind] ?? 0) + 1;
     const sensorKey = `sensor:${record.sensorId}`;
