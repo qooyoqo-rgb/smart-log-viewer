@@ -1,3 +1,4 @@
+import { recordName } from './data-folder';
 import { addClockSample } from './clock';
 import protobuf from 'protobufjs';
 import Long from 'long';
@@ -16,7 +17,6 @@ const CHUNK_BYTES = 1024 * 1024;
 const MAX_RECORD_BYTES = 64 * 1024 * 1024;
 const validatedFileHeaders = new WeakSet<File>();
 const randomReaders = new WeakMap<File, FileReader>();
-const recordName = /^record_(\d{8}_\d{6})(?:_(\d+))?\.log$/;
 const segmentName = /^segment_(\d+)\.(?:sensorlog|log)$/;
 const payloadNames = ['imu', 'odometry', 'timed_point_cloud', 'localization', 'static_transforms', 'lidar_scan', 'wheel_motion', 'clock_metadata'] as const;
 type PayloadName = typeof payloadNames[number];

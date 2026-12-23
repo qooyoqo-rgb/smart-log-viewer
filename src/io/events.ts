@@ -121,12 +121,20 @@ export async function readAppLog(file: File, recording: Pick<Recording, 'startNs
       const zone = item.offsets[0] ?? 0n;
       const convert = wallToBoot(segments);
       let first: bigint | undefined, last = 0n;
+      // Keep only the active older map selection within this application startup.
+      let inheritedMap: TimelineEvent | undefined;
       for (const { wallNs, event } of item.lines) {
         const mapped = convert(wallNs + zone);
         if (mapped === null) {
-          // Preserve application startup and map selection just before capture began.
+          if (first !== undefined || !event) continue;
+          if (['localization-start', 'localization-stop', 'mapping-start', 'mapping-end'].includes(event.kind)) {
+            inheritedMap = undefined;
+          }
           const early = wallNs + zone + segments[0].offsetNs;
-          if (first === undefined && event && early < segments[0].timeNs && early >= segments[0].timeNs - 30_000_000_000n) {
+          if (early < 0n || early >= segments[0].timeNs) continue;
+          if (early < segments[0].timeNs - 30_000_000_000n) {
+            if (event.kind === 'localization-start') inheritedMap = { ...event, timeNs: early };
+          } else {
             item.events.push({ ...event, timeNs: event.kind === 'relocalization' ? event.timeNs : early });
           }
           continue;
@@ -137,6 +145,7 @@ export async function readAppLog(file: File, recording: Pick<Recording, 'startNs
       }
       if (first === undefined || last < recording.startNs || first > recording.endNs) continue;
       if (item.offsets.some(value => value !== zone)) throw new Error('app.log 的时区校准不一致。');
+      if (inheritedMap) item.events.unshift(inheritedMap);
       item.start = first;
       item.end = last;
       selected.push({ block: item, offset: 0n });

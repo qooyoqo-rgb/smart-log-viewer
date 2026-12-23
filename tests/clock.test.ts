@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { ClockSegment } from '../src/domain';
 import { addClockSample, clockOffset } from '../src/io/clock';
-import { readAppLog } from '../src/io/events';
+import { phaseSegments, readAppLog } from '../src/io/events';
 import { readCpuFiles } from '../src/io/cpu';
 
 const sec = 1_000_000_000n;
@@ -40,4 +40,29 @@ it('aligns CPU samples independently of text timezones and excludes unrelated wa
 it('rejects an unrelated app log even when startup-relative timestamps coincide', async () => {
   const log = '[2024-12-14 05:00:01.000] HandleTimeStamp now: 101';
   await expect(readAppLog(new File([log], 'app.log'), rec)).rejects.toThrow(/没有重叠/);
+});
+
+it('inherits only the latest active map before the 30-second startup window', async () => {
+  const log = [
+    '[2025-12-14 04:58:30.000] auto location: load map old, attempt=1',
+    '[2025-12-14 04:59:00.000] auto location: load map active, attempt=1',
+    '[2025-12-14 05:00:01.000] ordinary line',
+  ].join('\n');
+  const app = await readAppLog(new File([log], 'app.log'), rec);
+  expect(app.events.map(e => e.mapId)).toEqual(['active']);
+  expect(phaseSegments(rec, app.events)[0]).toMatchObject({ mode: 'localization', mapId: 'active', startNs: rec.startNs });
+});
+
+it.each([
+  'Application Start config_dir=config/',
+  'auto location: stopped, localization switch set false',
+  'SetSlamCommandData mapping_task:START, map_id:new------',
+])('does not inherit an old map after %s', async event => {
+  const log = [
+    '[2025-12-14 04:58:30.000] auto location: load map old, attempt=1',
+    '[2025-12-14 04:59:00.000] ' + event,
+    '[2025-12-14 05:00:01.000] ordinary line',
+  ].join('\n');
+  const app = await readAppLog(new File([log], 'app.log'), rec);
+  expect(app.events.some(e => e.mapId === 'old')).toBe(false);
 });
